@@ -17,7 +17,7 @@ def delta_color(value):
 
 
 class GearPanel:
-    def __init__(self, root, send):
+    def __init__(self, root, send, open_pob=None):
         self.send = send
         self.state = None
         self.candidate = None
@@ -32,8 +32,10 @@ class GearPanel:
         head = tk.Frame(self.win, bg=BG, padx=16, pady=12)
         head.pack(fill="x")
         tk.Label(head, text="Спорядження", fg=FG, bg=BG, font=("Segoe UI", 15, "bold")).pack(side="left")
+        if open_pob:
+            self.button(head, "Відкрити PoB", open_pob).pack(side="right")
         self.summary = tk.Label(head, text="", fg=MUTED, bg=BG, font=("Segoe UI", 10, "bold"))
-        self.summary.pack(side="right")
+        self.summary.pack(side="right", padx=(0, 12))
 
         foot = tk.Frame(self.win, bg=BG, padx=16, pady=10)
         foot.pack(side="bottom", fill="x")

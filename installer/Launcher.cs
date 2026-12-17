@@ -320,6 +320,10 @@ sealed class Tray : ApplicationContext
             Balloon("Імпортуй персонажа " + GameName + " в Path of Building і натисни Save.", ToolTipIcon.Info);
             if (!openedPob) { openedPob = true; OpenPob(); }
         }
+        else if (line == "OPEN_POB")
+        {
+            OpenPob();
+        }
         else if (line.StartsWith("Білд оновлено"))
         {
             SetStatus(GameName + ": F8, F9, F10");

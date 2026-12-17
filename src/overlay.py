@@ -9,6 +9,7 @@ import ctypes.wintypes as W
 import pathlib
 import queue
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -704,7 +705,19 @@ def main():
     hotkeys = [0x70 + int(key[1:]) - 1 for key in keys]
     overlay = Overlay()
     events, commands, stop = queue.Queue(), queue.Queue(), threading.Event()
-    panel = GearPanel(overlay.root, commands.put)
+    game = GAMES[args.game]
+
+    def open_pob():
+        # The launcher focuses a running PoB or starts it; standalone runs start it directly.
+        if args.parent_pid:
+            print("OPEN_POB", flush=True)
+            return
+        try:
+            subprocess.Popen([str(game.pob_dir / game.pob_exe)], cwd=game.pob_dir)
+        except OSError as error:
+            panel.set_message(f"Не вдалося відкрити PoB: {error}", WARN)
+
+    panel = GearPanel(overlay.root, commands.put, open_pob)
     thread = threading.Thread(target=worker, args=(events, commands, stop, hotkeys, args.profile, not args.no_log,
                                     args.game, bool(args.parent_pid)),
                               daemon=True)
@@ -715,7 +728,6 @@ def main():
     print("Програма читає буфер обміну один раз на натискання клавіші.", flush=True)
     if not args.no_log:
         print("Лог Client.txt читається лише для нагадування про застарілі дані (вимкнути: --no-log).", flush=True)
-    game = GAMES[args.game]
     panel.win.title(f"Спорядження {game.name} · PoE Item Compare")
     print(f"Гра: {game.name}. Завантаження білду...", flush=True)
 
