@@ -178,27 +178,35 @@ local function calcWeaponSet(tab)
 	return activeWeaponSet(tab)
 end
 
-local function groupForSet(set)
-	local fallback
+-- The skill group that represents a weapon set: the one with the highest DPS there.
+-- The first group of a set is often a buff or support that deals no damage.
+local setGroups = {}
+
+local function groupForSet(set, calc, useFull)
+	if setGroups[set] ~= nil then
+		return setGroups[set] or nil
+	end
+	local best, bestDps
 	for index, group in ipairs(build().skillsTab.socketGroupList) do
 		if group.enabled and group["set" .. set] ~= false then
-			if group.source ~= "Default Attack" or #group.gemList > 1 then
-				return index
+			local dps = dpsOf(calc({ weaponSet = set, mainSocketGroup = index }, useFull), useFull)
+			if not bestDps or dps > bestDps then
+				best, bestDps = index, dps
 			end
-			fallback = fallback or index
 		end
 	end
-	return fallback
+	setGroups[set] = best or false
+	return best
 end
 
 -- Runs fn(override) as if the given weapon set were in use, and restores the build.
-local function withWeaponSet(tab, set, fn)
+local function withWeaponSet(tab, set, calc, useFull, fn)
 	if not set or set == calcWeaponSet(tab) then
 		return fn({})
 	end
 	local itemSet = tab.activeItemSet
 	if itemSet.weaponSet then
-		return fn({ weaponSet = set, mainSocketGroup = groupForSet(set) })
+		return fn({ weaponSet = set, mainSocketGroup = groupForSet(set, calc, useFull) })
 	end
 	local saved = itemSet.useSecondWeaponSet
 	itemSet.useSecondWeaponSet = set == 2
@@ -227,12 +235,13 @@ function POB_compare()
 	local calc = build().calcsTab:GetMiscCalculator()
 	local useFull = dpsMode(calc)
 	local before = snapshot(calc({}, useFull), useFull)
+	setGroups = {}
 	local results = {}
 	local newFlasks = constantFlasks(tab, item)
 	for _, slot in ipairs(fittingSlots(tab, item)) do
 		local current = tab.items[slot.selItemId]
 		local swapped = slot.weaponSet and slot.weaponSet ~= calcWeaponSet(tab)
-		local pair = withWeaponSet(tab, slot.weaponSet, function(override)
+		local pair = withWeaponSet(tab, slot.weaponSet, calc, useFull, function(override)
 			return {
 				swapped and snapshot(calc(override, useFull), useFull) or before,
 				snapshot(calc(merged(override, { repSlotName = slot.slotName, repItem = item }), useFull), useFull),
