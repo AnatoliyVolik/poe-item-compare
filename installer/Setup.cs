@@ -26,7 +26,9 @@ static class SetupProgram
         {
             try
             {
-                Installer.Install(target ?? Installer.DefaultFolder(), delegate(int percent) { });
+                string folder = target ?? Installer.DefaultFolder();
+                Installer.Install(folder, delegate(int percent) { });
+                Installer.Register(folder, false);
                 return 0;
             }
             catch (Exception error)
