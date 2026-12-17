@@ -1,0 +1,14 @@
+# Path of Building copies (downloaded separately, see README)
+vendor/pob/
+vendor/pob2/
+# Personal data: PoB logins, settings, builds, gear history
+.pob-user*/
+Builds/
+Settings.xml
+*.log
+# Installed copy and build output
+App/
+build/
+dist/
+__pycache__/
+*.pyc

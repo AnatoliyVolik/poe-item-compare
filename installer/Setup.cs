@@ -1,0 +1,265 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+static class SetupProgram
+{
+    public const string AppName = "PoE Item Compare";
+    public const string ExeName = "PoE Item Compare.exe";
+    public const string MutexName = @"Local\PoEItemCompareTray";
+    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PoEItemCompare";
+    public const string Disclaimer = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.";
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        bool silent = args.Any(a => a.Equals("/S", StringComparison.OrdinalIgnoreCase));
+        string target = args.Where(a => a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Substring(3)).FirstOrDefault();
+        if (silent)
+        {
+            try
+            {
+                Installer.Install(target ?? Installer.DefaultFolder(), delegate(int percent) { });
+                return 0;
+            }
+            catch (Exception error)
+            {
+                try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "PoEItemCompareSetup.log"), error.ToString()); }
+                catch (IOException) { }
+                return 1;
+            }
+        }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new SetupForm());
+        return 0;
+    }
+}
+
+static class Installer
+{
+    public static string DefaultFolder()
+    {
+        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SetupProgram.UninstallKey))
+        {
+            string existing = key == null ? null : key.GetValue("InstallLocation") as string;
+            if (!string.IsNullOrEmpty(existing)) return existing;
+        }
+        if (Directory.Exists(@"D:\ProgramFiles")) return @"D:\ProgramFiles\PoE Item Compare\App";
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", SetupProgram.AppName);
+    }
+
+    public static bool IsRunning()
+    {
+        Mutex mutex;
+        if (!Mutex.TryOpenExisting(SetupProgram.MutexName, out mutex)) return false;
+        mutex.Dispose();
+        return true;
+    }
+
+    public static void Install(string folder, Action<int> progress)
+    {
+        if (IsRunning()) throw new InvalidOperationException("Спочатку закрий програму через значок у треї.");
+        string dest = Path.GetFullPath(folder).TrimEnd('\\');
+        if (Path.GetPathRoot(dest).TrimEnd('\\') == dest) throw new InvalidOperationException("Вибери папку, а не корінь диска.");
+        string marker = Path.Combine(dest, SetupProgram.ExeName);
+        if (Directory.Exists(dest) && !File.Exists(marker) && Directory.EnumerateFileSystemEntries(dest).Any())
+            throw new InvalidOperationException("Ця папка вже містить інші файли. Вибери порожню або нову папку.");
+        Directory.CreateDirectory(dest);
+        if (File.Exists(marker))
+        {
+            DeleteIfExists(Path.Combine(dest, "runtime"));
+            DeleteIfExists(Path.Combine(dest, "app", "src"));
+        }
+        string prefix = dest + Path.DirectorySeparatorChar;
+        using (FileStream self = new FileStream(Application.ExecutablePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (ZipArchive archive = new ZipArchive(self, ZipArchiveMode.Read))
+        {
+            long total = Math.Max(1, archive.Entries.Sum(e => e.Length));
+            long done = 0;
+            int shown = -1;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string path = Path.GetFullPath(Path.Combine(dest, entry.FullName.Replace('/', '\\')));
+                if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Пошкоджений інсталятор.");
+                if (entry.Name.Length == 0) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using (Stream input = entry.Open())
+                using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write))
+                    input.CopyTo(output);
+                done += entry.Length;
+                int percent = (int)(done * 100 / total);
+                if (percent != shown) { shown = percent; progress(percent); }
+            }
+        }
+    }
+
+    static void DeleteIfExists(string path)
+    {
+        if (Directory.Exists(path)) Directory.Delete(path, true);
+    }
+
+    public static void Register(string folder, bool desktop)
+    {
+        string dest = Path.GetFullPath(folder).TrimEnd('\\');
+        string exe = Path.Combine(dest, SetupProgram.ExeName);
+        CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), SetupProgram.AppName + ".lnk"), exe, dest);
+        if (desktop)
+            CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), SetupProgram.AppName + ".lnk"), exe, dest);
+        using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SetupProgram.UninstallKey))
+        {
+            key.SetValue("DisplayName", SetupProgram.AppName);
+            key.SetValue("DisplayVersion", AppInfo.Version);
+            key.SetValue("DisplayIcon", exe);
+            key.SetValue("InstallLocation", dest);
+            key.SetValue("UninstallString", "\"" + exe + "\" --uninstall");
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+    }
+
+    static void CreateShortcut(string link, string target, string workDir)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic shortcut = shell.CreateShortcut(link);
+        shortcut.TargetPath = target;
+        shortcut.WorkingDirectory = workDir;
+        shortcut.IconLocation = target + ",0";
+        shortcut.Description = SetupProgram.AppName;
+        shortcut.Save();
+    }
+}
+
+sealed class SetupForm : Form
+{
+    readonly TextBox folder = new TextBox();
+    readonly Button browse = new Button();
+    readonly CheckBox desktop = new CheckBox();
+    readonly CheckBox launch = new CheckBox();
+    readonly ProgressBar bar = new ProgressBar();
+    readonly Label state = new Label();
+    readonly Button install = new Button();
+    readonly Button close = new Button();
+    bool working;
+
+    public SetupForm()
+    {
+        Text = "Встановлення " + SetupProgram.AppName;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(560, 330);
+        Font = new Font("Segoe UI", 9F);
+
+        Label title = new Label { Text = SetupProgram.AppName, Font = new Font("Segoe UI", 15F, FontStyle.Bold), Location = new Point(18, 14), AutoSize = true };
+        Label about = new Label { Text = "Порівняння предметів Path of Exile 1. Python і Path of Building уже всередині, окремо нічого встановлювати не треба.", Location = new Point(20, 52), Size = new Size(520, 38) };
+        Label where = new Label { Text = "Папка встановлення:", Location = new Point(20, 96), AutoSize = true };
+        folder.Location = new Point(20, 118);
+        folder.Size = new Size(430, 24);
+        folder.Text = Installer.DefaultFolder();
+        browse.Text = "Огляд...";
+        browse.Location = new Point(458, 116);
+        browse.Size = new Size(82, 28);
+        browse.Click += delegate { ChooseFolder(); };
+        desktop.Text = "Створити ярлик на робочому столі";
+        desktop.Checked = true;
+        desktop.Location = new Point(20, 152);
+        desktop.AutoSize = true;
+        launch.Text = "Запустити після встановлення";
+        launch.Checked = true;
+        launch.Location = new Point(20, 176);
+        launch.AutoSize = true;
+        bar.Location = new Point(20, 208);
+        bar.Size = new Size(520, 18);
+        state.Location = new Point(20, 230);
+        state.Size = new Size(520, 20);
+        Label legal = new Label { Text = SetupProgram.Disclaimer, ForeColor = SystemColors.GrayText, Location = new Point(20, 254), Size = new Size(520, 20) };
+        install.Text = "Встановити";
+        install.Location = new Point(344, 284);
+        install.Size = new Size(104, 32);
+        install.Click += delegate { StartInstall(); };
+        close.Text = "Закрити";
+        close.Location = new Point(456, 284);
+        close.Size = new Size(84, 32);
+        close.Click += delegate { Close(); };
+        AcceptButton = install;
+        Controls.AddRange(new Control[] { title, about, where, folder, browse, desktop, launch, bar, state, legal, install, close });
+        FormClosing += delegate(object s, FormClosingEventArgs e) { if (working) e.Cancel = true; };
+    }
+
+    void ChooseFolder()
+    {
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Вибери батьківську папку. Усередині буде створено папку " + SetupProgram.AppName + ".";
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                folder.Text = Path.Combine(dialog.SelectedPath, SetupProgram.AppName);
+        }
+    }
+
+    void SetBusy(bool busy)
+    {
+        working = busy;
+        folder.Enabled = browse.Enabled = desktop.Enabled = launch.Enabled = install.Enabled = close.Enabled = !busy;
+    }
+
+    void StartInstall()
+    {
+        string dest = folder.Text.Trim();
+        bool addDesktop = desktop.Checked;
+        bool runAfter = launch.Checked;
+        SetBusy(true);
+        state.Text = "Встановлення...";
+        Thread thread = new Thread(delegate()
+        {
+            try
+            {
+                Installer.Install(dest, delegate(int percent)
+                {
+                    BeginInvoke((MethodInvoker)delegate { bar.Value = percent; state.Text = "Встановлення: " + percent + "%"; });
+                });
+                Installer.Register(dest, addDesktop);
+                BeginInvoke((MethodInvoker)delegate { Finish(dest, runAfter); });
+            }
+            catch (Exception error)
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    SetBusy(false);
+                    state.Text = "Не встановлено.";
+                    MessageBox.Show(this, error.Message, SetupProgram.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                });
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+    }
+
+    void Finish(string dest, bool runAfter)
+    {
+        SetBusy(false);
+        bar.Value = 100;
+        state.Text = "Готово.";
+        install.Enabled = false;
+        if (runAfter)
+        {
+            string exe = Path.Combine(Path.GetFullPath(dest), SetupProgram.ExeName);
+            ProcessStartInfo info = new ProcessStartInfo(exe);
+            info.WorkingDirectory = Path.GetDirectoryName(exe);
+            Process.Start(info);
+            Close();
+        }
+    }
+}
