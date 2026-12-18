@@ -238,7 +238,7 @@ def build_card(result, build_time, now=None):
             "slot": slot_label(option["slot"]), "replaces": option["replaces"] or "порожній слот",
             "verdict": option["verdict"], "label": LABELS[option["verdict"]],
             "dps": option["dps_pct"], "ehp": option["ehp_pct"], "warnings": option["warnings"][:3],
-            "best": option is best,
+            "best": option is best, "set": weapon_set(option["slot"]),
         })
     minutes = int(((now or time.time()) - build_time) // 60)
     age = "щойно" if minutes < 1 else f"{minutes} хв тому"
@@ -600,26 +600,41 @@ class Overlay:
         if "groups" in card:
             self.draw_extended(card)
             return
-        row = 0
-        self.label(self.frame, card["title"], size=11, bold=True, row=row, column=0, columnspan=3)
-        row += 1
-        for entry in card["rows"]:
+        self.label(self.frame, card["title"], size=11, bold=True, row=0, column=0, columnspan=2)
+        sets = sorted({entry.get("set", 0) for entry in card["rows"]})
+        if len(sets) > 1:
+            # Weapons: one column per weapon set.
+            for column, number in enumerate(sets):
+                box = tk.Frame(self.frame, bg=BG)
+                box.grid(row=1, column=column, sticky="nw", padx=(0 if column == 0 else 22, 0))
+                self.label(box, f"Сет {number}" if number else "Інше", FG, 10, True, row=0, column=0,
+                           columnspan=2, pady=(6, 0))
+                self.draw_rows(box, [entry for entry in card["rows"] if entry.get("set", 0) == number], 1, True)
+        else:
+            box = tk.Frame(self.frame, bg=BG)
+            box.grid(row=1, column=0, columnspan=2, sticky="nw")
+            self.draw_rows(box, card["rows"], 0)
+        if card["note"]:
+            note = self.label(self.frame, card["note"], WARN if card.get("stale") else MUTED, 9,
+                              row=2, column=0, columnspan=2, pady=(7, 0))
+            note.configure(wraplength=340 if len(sets) < 2 else 520)
+
+    def draw_rows(self, parent, rows, row, by_set=False):
+        for entry in rows:
             color = COLORS[entry["verdict"]]
-            self.label(self.frame, entry["label"], color, 12, True, row=row, column=0, pady=(7, 0))
-            self.label(self.frame, f"{entry['slot']} · {entry['replaces']}", MUTED, 9,
-                       row=row, column=1, columnspan=2, padx=(10, 0), pady=(7, 0))
+            slot = entry["slot"].split(" · сет ")[0] if by_set else entry["slot"]
+            self.label(parent, entry["label"], color, 12, True, row=row, column=0, pady=(7, 0))
+            self.label(parent, f"{slot} · {entry['replaces']}", MUTED, 9,
+                       row=row, column=1, columnspan=2, padx=(10, 0), pady=(7, 0)).configure(wraplength=260)
             row += 1
             for offset, (name, value) in enumerate((("DPS", entry["dps"]), ("EHP", entry["ehp"]))):
                 tone = COLORS["better"] if value >= 0.5 else COLORS["worse"] if value <= -0.5 else MUTED
-                self.label(self.frame, f"{name} {value:+.1f}%", tone, 11, True,
+                self.label(parent, f"{name} {value:+.1f}%", tone, 11, True,
                            row=row, column=offset, padx=(0 if offset == 0 else 10, 0))
             row += 1
             for warning in entry["warnings"]:
-                self.label(self.frame, f"⚠ {warning}", WARN, 9, row=row, column=0, columnspan=3)
+                self.label(parent, f"⚠ {warning}", WARN, 9, row=row, column=0, columnspan=3)
                 row += 1
-        if card["note"]:
-            self.label(self.frame, card["note"], WARN if card.get("stale") else MUTED, 9,
-                       row=row, column=0, columnspan=3, pady=(7, 0))
 
     def draw_extended(self, card):
         head = card["headline"]
