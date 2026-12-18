@@ -15,6 +15,10 @@ CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 # The client writes these markers in English in every language.
 MARKER = re.compile(r"\s*\((implicit|enchant|crafted|fractured|rune|desecrated|scourge|crucible|augmented|unmet|mutated)\)$")
 UNSCALABLE = " — Неизменяемое значение"
+# Advanced copies (Ctrl+Alt+C) add "{ Префикс ... }" lines and roll ranges such as 11(7-11).
+ADVANCED_INFO = re.compile(r"^\{.*\}$")
+ROLL_RANGE = re.compile(r"(\d+(?:[.,]\d+)?)\((?:[-+]?\d+(?:[.,]\d+)?)(?:-[-+]?\d+(?:[.,]\d+)?)?\)")
+UNUSABLE = "Вы не можете использовать этот предмет"
 GRANTED = re.compile(r"^Дарует умение: (?!.*\d+ уровня$)(.+)$")
 POB_DIRS = {"poe1": ROOT / "vendor" / "pob", "poe2": ROOT / "vendor" / "pob2"}
 
@@ -236,13 +240,19 @@ class Translator:
         """Returns (English text or None if the base type is unknown, untranslated Russian lines)."""
         sections, current = [], []
         for raw in text.replace("\r\n", "\n").split("\n"):
-            raw = raw.strip()
+            raw = ROLL_RANGE.sub(r"\1", raw.strip())
+            if ADVANCED_INFO.match(raw) or raw.startswith(UNUSABLE):
+                continue
             if raw == SEPARATOR:
                 sections.append(current)
                 current = []
             elif raw:
                 current.append(raw)
         sections.append(current)
+        sections = [section for section in sections if section]
+        # Items the character cannot use put their name and base in a section of their own.
+        if len(sections) > 1 and all(line.startswith(("Класс предмета:", "Редкость:")) for line in sections[0]):
+            sections[:2] = [sections[0] + sections[1]]
         header = self.header(sections[0])
         if header is None:
             return None, []

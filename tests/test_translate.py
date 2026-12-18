@@ -125,6 +125,20 @@ def poe2():
     check("trap base and its plain granted skill",
           "Urn Trap" in english and "Grants Skill: Shrapnel Trap (implicit)" in english and not missed)
     check("levelled granted skill", "Grants Skill: Level 7 Release Toxins (implicit)" in english)
+    advanced = "\n".join([
+        "Класс предмета: Ловушки", "Редкость: Редкий",
+        "Вы не можете использовать этот предмет, его параметры не будут учтены", "--------",
+        "Духовный снаряд", "Ловушка в кувшине", "--------",
+        "Урон от огня: 15-19 (fire)", "--------",
+        "Дарует умение: Ловушка со шрапнелью", "--------",
+        '{ Префикс "Ранящий" (Уровень: 7) — Урон, Физический, Атака }',
+        "Добавляет от 11(7-11) до 20(14-21) физического урона",
+        '{ Суффикс "иссушенного" (Уровень: 4) — Мана, Физический, Атака }',
+        "5.89(5-5.9)% физического урона от атак похищается в виде маны"])
+    english, missed = t.translate(advanced)
+    check("advanced copy of an unusable item", english is not None and not missed
+          and "Urn Trap" in english and "Adds 11 to 20 Physical Damage" in english
+          and "Leech 5.89% of Physical Attack Damage as Mana" in english and "{" not in english)
 
 
 def main():
