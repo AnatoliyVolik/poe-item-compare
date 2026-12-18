@@ -118,6 +118,13 @@ def poe2():
     ok, missed = same_result(comparator, english, text, t)
     check("PoE 2 rare ring: same result", ok)
     check("PoE 2 rare ring: all lines translated", not missed)
+    trap = "\n".join(["Класс предмета: Ловушки", "Редкость: Редкий", "Духовный снаряд", "Ловушка в кувшине",
+                       "--------", "Дарует умение: Ловушка со шрапнелью (implicit)",
+                       "Дарует умение: Высвобождение токсинов 7 уровня (implicit)"])
+    english, missed = t.translate(trap)
+    check("trap base and its plain granted skill",
+          "Urn Trap" in english and "Grants Skill: Shrapnel Trap (implicit)" in english and not missed)
+    check("levelled granted skill", "Grants Skill: Level 7 Release Toxins (implicit)" in english)
 
 
 def main():

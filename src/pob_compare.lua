@@ -252,6 +252,7 @@ function POB_compare()
 		results[#results + 1] = {
 			slot = slot.slotName,
 			replaces = current and current.name or "",
+			replacesType = current and current.type or "",
 			before = slotBefore,
 			after = after,
 			effectsGained = missingFrom(newFlasks, oldFlasks),

@@ -15,6 +15,8 @@ CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 # The client writes these markers in English in every language.
 MARKER = re.compile(r"\s*\((implicit|enchant|crafted|fractured|rune|desecrated|scourge|crucible|augmented|unmet|mutated)\)$")
 UNSCALABLE = " — Неизменяемое значение"
+GRANTED = re.compile(r"^Дарует умение: (?!.*\d+ уровня$)(.+)$")
+POB_DIRS = {"poe1": ROOT / "vendor" / "pob", "poe2": ROOT / "vendor" / "pob2"}
 
 RARITIES = {"Обычный": "Normal", "Волшебный": "Magic", "Редкий": "Rare", "Уникальный": "Unique", "Камень": "Gem"}
 EXACT_LINES = {
@@ -91,6 +93,23 @@ def _negated(ref, values):
     return ref, values
 
 
+def _base_skills(pob_dir):
+    """Base type -> skills its implicit grants without a level, read from PoB's base data."""
+    result = {}
+    folder = pob_dir / "Data" / "Bases" if pob_dir else None
+    if not folder or not folder.is_dir():
+        return result
+    for path in folder.glob("*.lua"):
+        for block in path.read_text(encoding="utf-8", errors="replace").split("itemBases[")[1:]:
+            name = re.search(r'\bname = "([^"]+)"', block)
+            implicit = re.search(r'\bimplicit = "([^"]*)"', block)
+            if name and implicit:
+                skills = re.findall(r"Grants Skill: (?!Level)([^\\]+?)(?:\\n|$)", implicit.group(1))
+                if skills:
+                    result[name.group(1)] = skills
+    return result
+
+
 class Translator:
     def __init__(self, game):
         folder = I18N / game
@@ -108,6 +127,15 @@ class Translator:
             # Local and global versions of one stat share a line and list both under "stats".
             for record in entry.get("stats") or [entry]:
                 self._add_stat(record)
+        # Skill names, learnt from "Grants Skill: Level # <skill>" lines.
+        self.skills = {}
+        for text, (ref, _) in self.templates.items():
+            ru = re.fullmatch(r"Дарует умение: (.+) # уровня", text)
+            en = re.fullmatch(r"Grants Skill: Level # (.+)", ref)
+            if ru and en:
+                self.skills.setdefault(ru.group(1), en.group(1))
+        self.base_skills = _base_skills(POB_DIRS.get(game))
+        self._granted = []
 
     def _add_stat(self, record):
         if "ref" in record:
@@ -181,6 +209,13 @@ class Translator:
             return f"{PROPERTIES[match.group(1)]}: {match.group(2)}", True
         if match and match.group(1) in SKIPPED_PROPERTIES:
             return None, True
+        granted = GRANTED.match(MARKER.sub("", line))
+        if granted:
+            # Plain skills a base grants (a trap's own trap skill) have no dictionary line;
+            # the base's PoB implicit names them.
+            skill = self.skills.get(granted.group(1)) or (self._granted.pop(0) if self._granted else None)
+            if skill:
+                return f"Grants Skill: {skill}" + (MARKER.search(line).group(0) if MARKER.search(line) else ""), True
         requires = REQUIRES.match(line)
         if requires and any(requires.groupdict().values()):
             parts = [f"Level {requires['level']}"] if requires["level"] else []
@@ -211,6 +246,7 @@ class Translator:
         header = self.header(sections[0])
         if header is None:
             return None, []
+        self._granted = list(self.base_skills.get(header[-1], []))
         out, missed = [["Item Class: Unknown"] + header], []
         for section in sections[1:]:
             lines, unknown, index, translated_stat = [], [], 0, False

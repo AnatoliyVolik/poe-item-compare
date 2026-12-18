@@ -60,6 +60,15 @@ def judge(dps_pct, ehp_pct, warnings, profile):
     return verdict, score
 
 
+def same_weapon_type(options, item_type):
+    """A weapon is compared only with weapons of its own type when the build holds one
+    (a trap replaces the trap, not the daggers of the other weapon set)."""
+    weapons = [o for o in options if o["slot"].startswith("Weapon")]
+    if not any(o["replaces_type"] == item_type for o in weapons):
+        return options
+    return [o for o in options if not o["slot"].startswith("Weapon") or o["replaces_type"] == item_type]
+
+
 def evaluate(raw, profile):
     if "error" in raw:
         return raw
@@ -72,11 +81,13 @@ def evaluate(raw, profile):
         warnings = warnings_for(before, after)
         verdict, score = judge(dps_pct, ehp_pct, warnings, profile)
         options.append({
-            "slot": slot["slot"], "replaces": slot["replaces"], "verdict": verdict,
+            "slot": slot["slot"], "replaces": slot["replaces"], "replaces_type": slot.get("replacesType") or "",
+            "verdict": verdict,
             "score": score, "dps_pct": dps_pct, "ehp_pct": ehp_pct, "warnings": warnings,
             "before": before, "after": after,
             "effects_gained": slot.get("effectsGained") or [], "effects_lost": slot.get("effectsLost") or [],
         })
+    options = same_weapon_type(options, raw["itemType"])
     options.sort(key=lambda o: (bool(o["warnings"]), -o["score"]))
     return {
         "item": raw["item"], "type": raw["itemType"], "dps_source": raw["dpsSource"], "options": options,
