@@ -23,7 +23,7 @@ from game_log import GameLog, log_path_for  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
 from gear_panel import GearPanel  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
-from games import GAMES, game_for_window, slot_label  # noqa: E402
+from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
 
 user32 = C.WinDLL("user32", use_last_error=True)
 kernel32 = C.WinDLL("kernel32", use_last_error=True)
@@ -58,6 +58,18 @@ APPROXIMATE_TYPES = ("Flask", "Tincture", "Jewel")
 CARD_SECONDS = 12
 CURSOR_LEAVE_PX = 160
 MAX_SLOTS = 3
+PER_WEAPON_SET = 2
+
+
+def shown_options(options):
+    """Options for the card. Weapons get their own rows for every weapon set, in set order."""
+    sets = sorted({weapon_set(o["slot"]) for o in options} - {0})
+    if len(sets) < 2:
+        return options[:MAX_SLOTS]
+    shown = []
+    for number in sets:
+        shown += [o for o in options if weapon_set(o["slot"]) == number][:PER_WEAPON_SET]
+    return shown
 
 
 class MOUSEINPUT(C.Structure):
@@ -220,11 +232,13 @@ def build_card(result, build_time, now=None):
     if not result["options"]:
         return message_card(result["item"], "У поточному білді немає слота для цього предмета.", "same")
     rows = []
-    for option in result["options"][:MAX_SLOTS]:
+    best = result["options"][0]
+    for option in shown_options(result["options"]):
         rows.append({
             "slot": slot_label(option["slot"]), "replaces": option["replaces"] or "порожній слот",
             "verdict": option["verdict"], "label": LABELS[option["verdict"]],
             "dps": option["dps_pct"], "ehp": option["ehp_pct"], "warnings": option["warnings"][:3],
+            "best": option is best,
         })
     minutes = int(((now or time.time()) - build_time) // 60)
     age = "щойно" if minutes < 1 else f"{minutes} хв тому"
@@ -233,7 +247,7 @@ def build_card(result, build_time, now=None):
         note = "Ефект при активації: F9. " + note
     elif result["type"].startswith(APPROXIMATE_TYPES):
         note = "Оцінка приблизна для цього типу. " + note
-    return {"title": result["item"], "rows": rows, "note": note, "tone": rows[0]["verdict"]}
+    return {"title": result["item"], "rows": rows, "note": note, "tone": best["verdict"]}
 
 
 def build_extended_card(result, build_time, now=None):
@@ -243,11 +257,11 @@ def build_extended_card(result, build_time, now=None):
     best = result["options"][0]
     activation = result.get("activation")
     target = activation or best["after"]
-    headline = base["rows"][0]
+    headline = next(row for row in base["rows"] if row["best"])
     subtitle = "Якщо активувати цей предмет" if activation else f"{slot_label(best['slot'])} · {best['replaces'] or 'порожній слот'}"
     others = [
         f"{row['slot']}: {row['label']}  DPS {row['dps']:+.1f}%  EHP {row['ehp']:+.1f}%"
-        for row in base["rows"][1:]
+        for row in base["rows"] if row is not headline
     ]
     effects = [f"+ {name}" for name in best["effects_gained"]] + [f"− {name}" for name in best["effects_lost"]]
     return {
@@ -380,7 +394,7 @@ class Engine:
             "slot": option["slot"], "replaces": option["replaces"], "verdict": option["verdict"],
             "label": LABELS[option["verdict"]], "dps": option["dps_pct"], "ehp": option["ehp_pct"],
             "warnings": option["warnings"][:2],
-        } for option in result["options"]]
+        } for option in sorted(result["options"], key=lambda o: weapon_set(o["slot"]))]
         return {"raw": text, "item": result["item"], "title": title, "options": options,
                 "untranslated": len(missed)}, None
 

@@ -28,9 +28,15 @@ def game_for_window(exe_name, title):
     return "poe2" if re.search(r"path of exile\s*2", title, re.I) else "poe1"
 
 
-def slot_label(slot):
-    """PoB slot name as shown to the player: swap weapons are named by their weapon set."""
-    match = re.fullmatch(r"(Weapon [12]) (Swap|Set 3)", slot)
+def weapon_set(slot):
+    """Weapon set of a PoB slot (1, 2 or 3), or 0 for slots that are not weapons."""
+    match = re.fullmatch(r"Weapon [12]( Swap| Set 3)?", slot)
     if not match:
-        return slot
-    return f"{match.group(1)} · сет {2 if match.group(2) == 'Swap' else 3}"
+        return 0
+    return {None: 1, " Swap": 2, " Set 3": 3}[match.group(1)]
+
+
+def slot_label(slot):
+    """PoB slot name as shown to the player: weapons are named by their weapon set."""
+    number = weapon_set(slot)
+    return f"{slot[:8]} · сет {number}" if number else slot
