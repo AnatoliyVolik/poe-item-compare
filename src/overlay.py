@@ -24,6 +24,9 @@ from gear import GearStore, new_entry, reconcile  # noqa: E402
 from gear_panel import GearPanel  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
+from price_panel import PriceMarks, PricePanel, source_note  # noqa: E402
+from prices import PriceStore  # noqa: E402
+from screen_text import ScreenReader  # noqa: E402
 
 user32 = C.WinDLL("user32", use_last_error=True)
 kernel32 = C.WinDLL("kernel32", use_last_error=True)
@@ -59,6 +62,8 @@ CARD_SECONDS = 12
 CURSOR_LEAVE_PX = 160
 MAX_SLOTS = 3
 PER_WEAPON_SET = 2
+PRICE_ROWS = 12
+PRICE_SECONDS = 20
 
 
 def shown_options(options):
@@ -112,6 +117,9 @@ user32.GetWindowLongPtrW.restype = C.c_ssize_t
 user32.SetWindowLongPtrW.argtypes = [W.HWND, C.c_int, C.c_ssize_t]
 user32.SetWindowLongPtrW.restype = C.c_ssize_t
 user32.SetWindowPos.argtypes = [W.HWND, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W.UINT]
+user32.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+user32.ClientToScreen.argtypes = [W.HWND, C.POINTER(W.POINT)]
+user32.GetForegroundWindow.restype = W.HWND
 kernel32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
 kernel32.OpenProcess.restype = W.HANDLE
 kernel32.CloseHandle.argtypes = [W.HANDLE]
@@ -152,6 +160,14 @@ def foreground_game():
     user32.GetWindowTextW(hwnd, title, 256)
     game = game_for_window(pathlib.PureWindowsPath(path.value).name, title.value)
     return (game, path.value) if game else (None, None)
+
+
+def foreground_area():
+    """Client area of the foreground window on the screen: (left, top, width, height)."""
+    hwnd, box, corner = user32.GetForegroundWindow(), W.RECT(), W.POINT(0, 0)
+    user32.GetClientRect(hwnd, C.byref(box))
+    user32.ClientToScreen(hwnd, C.byref(corner))
+    return corner.x, corner.y, box.right, box.bottom
 
 
 def send_ctrl_c():
@@ -476,7 +492,46 @@ def run_gear_command(engine, command, events):
         events.put(("gear_message", "Не вдалося застосувати зміну"))
 
 
-def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False):
+def price_card(book, entries, hovered=None):
+    """Card for F7: what is on the screen, most valuable first; a hovered item comes on its own line."""
+    rows = [{"title": entry["title"] + (f" ×{entry['count']}" if entry["count"] > 1 else ""),
+             "price": book.price_label(entry)} for entry in entries[:PRICE_ROWS]]
+    more = len(entries) - len(rows)
+    note = source_note(book)
+    if more > 0:
+        note = f"і ще {more}. " + note
+    if any(entry["unsure"] or entry["thin"] for entry in entries + ([hovered] if hovered else [])):
+        note = "≈: мало угод або текст прочитано невпевнено. " + note
+    single = None
+    if hovered:
+        count = hovered["count"]
+        each = f" ({count} × {book.format(hovered['value'])})" if count > 1 else ""
+        single = {"title": hovered["title"], "price": book.price_label(hovered) + each}
+    return {"prices": rows, "hovered": single, "note": note, "tone": "better" if rows or single else "same",
+            "title": "Найдорожче на екрані" if len(rows) > 1 else "Ціна"}
+
+
+def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
+    """One F7 press: one Ctrl+C for the hovered item and one look at the game window."""
+    if not store.book:
+        return message_card("Цін ще немає", f"Не вдалося завантажити: {store.error or 'зачекай кілька секунд'}"), [], None
+    hovered = store.book.for_item_text(copy())
+    box = area()
+    try:
+        entries = store.book.find(reader.read(*box))
+    except (OSError, ValueError) as error:
+        print(f"screen read error: {error}", flush=True)
+        if not hovered:
+            return message_card("Екран не прочитано", str(error), "worse"), [], None
+        entries = []
+    if not entries and not hovered:
+        return message_card("Знайомих назв не видно", "Відкрий вікно з назвами нагород або наведи курсор на предмет "
+                                                     "і натисни F7 ще раз."), [], None
+    return price_card(store.book, entries, hovered), entries, box
+
+
+def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None):
+    reader = ScreenReader()
     message = W.MSG()
     user32.PeekMessageW(C.byref(message), None, 0, 0, 0)
     registered = False
@@ -507,7 +562,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         for index in range(1, len(hotkeys) + 1):
                             user32.UnregisterHotKey(None, index)
                         events.put(("fatal", "Клавішу вже зайняла інша програма. Вибери іншу через "
-                                             "--hotkey, --extended-hotkey або --equip-hotkey."))
+                                             "--hotkey, --extended-hotkey, --equip-hotkey або --price-hotkey."))
                         return
                 else:
                     for index in range(1, len(hotkeys) + 1):
@@ -530,6 +585,11 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                     x, y = cursor_position()
                     extended = message.wParam == 2
                     candidate = None
+                    if message.wParam == 4:
+                        events.put(("hide", None))
+                        time.sleep(0.08)  # Our own card must not be read back from the screen.
+                        events.put(("prices", (*scan_prices(store, reader), x, y)))
+                        continue
                     if engine.path is None:
                         card = message_card("Немає білду", "Імпортуй персонажа в Path of Building і натисни Save.")
                     elif message.wParam == 3:
@@ -549,6 +609,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
     except Exception as error:
         events.put(("fatal", f"Не вдалося запустити: {error}"))
     finally:
+        reader.close()
         if registered:
             for index in range(1, len(hotkeys) + 1):
                 user32.UnregisterHotKey(None, index)
@@ -560,6 +621,8 @@ def read_launcher_commands(events):
         for line in sys.stdin:
             if line.strip() == "open_gear":
                 events.put(("open_gear", None))
+            elif line.strip() == "open_prices":
+                events.put(("open_prices", None))
     except (OSError, ValueError):
         pass
 
@@ -575,15 +638,23 @@ class Overlay:
         self.frame = tk.Frame(self.root, bg=BG, padx=12, pady=9)
         self.frame.pack(padx=2, pady=2)
         self.root.update()
-        self.hwnd = user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
-        style = user32.GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE)
-        user32.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-                                 | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST)
+        self.hwnd = self.click_through(self.root)
+        self.marks = PriceMarks(self.root, self.click_through)
         self.anchor = None
+        self.stay = False
         self.hide_at = 0
         self.hide()
 
+    @staticmethod
+    def click_through(window):
+        hwnd = user32.GetParent(window.winfo_id()) or window.winfo_id()
+        style = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+                                 | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST)
+        return hwnd
+
     def hide(self):
+        self.marks.hide()
         user32.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | 0x1 | 0x2 | 0x4)
         self.anchor = None
 
@@ -599,6 +670,9 @@ class Overlay:
         self.root.configure(bg=COLORS[card["tone"]])
         if "groups" in card:
             self.draw_extended(card)
+            return
+        if "prices" in card:
+            self.draw_prices(card)
             return
         self.label(self.frame, card["title"], size=11, bold=True, row=0, column=0, columnspan=2)
         sets = sorted({entry.get("set", 0) for entry in card["rows"]})
@@ -635,6 +709,35 @@ class Overlay:
             for warning in entry["warnings"]:
                 self.label(parent, f"⚠ {warning}", WARN, 9, row=row, column=0, columnspan=3)
                 row += 1
+
+    def draw_prices(self, card):
+        row = 0
+        if card["hovered"]:
+            self.label(self.frame, card["hovered"]["title"], size=11, bold=True, row=row, column=0)
+            self.label(self.frame, card["hovered"]["price"], COLORS["better"], 12, True, row=row, column=1, padx=(18, 0))
+            row += 1
+        if card["prices"]:
+            self.label(self.frame, card["title"], MUTED, 9, True, row=row, column=0, columnspan=2,
+                       pady=(6 if row else 0, 2))
+            row += 1
+        for index, entry in enumerate(card["prices"]):
+            best = index == 0 and len(card["prices"]) > 1
+            color = COLORS["better"] if best else FG
+            self.label(self.frame, ("★ " if best else "") + entry["title"], color, 11 if best else 10, best,
+                       row=row, column=0)
+            self.label(self.frame, entry["price"], color, 11 if best else 10, True, row=row, column=1, padx=(18, 0))
+            row += 1
+        self.label(self.frame, card["note"], MUTED, 9, row=row, column=0, columnspan=2, pady=(7, 0))
+
+    def show_prices(self, card, entries, area, x, y, label):
+        """A list goes to the corner of the game window so that it does not cover the rewards."""
+        if not area or not entries:
+            self.show(card, x, y)
+            return
+        self.marks.show(area, entries, label)
+        self.show(card, area[0], area[1] + area[3] // 3)
+        self.stay = True
+        self.hide_at = time.monotonic() + PRICE_SECONDS
 
     def draw_extended(self, card):
         head = card["headline"]
@@ -690,6 +793,7 @@ class Overlay:
                        row=row, column=0, columnspan=2, pady=(6, 0))
 
     def show(self, card, x, y):
+        self.stay = False
         self.draw(card)
         self.root.update_idletasks()
         width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
@@ -711,7 +815,7 @@ class Overlay:
             return
         x, y = cursor_position()
         moved = max(abs(x - self.anchor[0]), abs(y - self.anchor[1])) > CURSOR_LEAVE_PX
-        if moved or time.monotonic() >= self.hide_at:
+        if (moved and not self.stay) or time.monotonic() >= self.hide_at:
             self.hide()
 
 
@@ -721,13 +825,14 @@ def main():
     parser.add_argument("--hotkey", default="F8", choices=[f"F{n}" for n in range(2, 13)])
     parser.add_argument("--extended-hotkey", default="F9", choices=[f"F{n}" for n in range(2, 13)])
     parser.add_argument("--equip-hotkey", default="F10", choices=[f"F{n}" for n in range(2, 13)])
+    parser.add_argument("--price-hotkey", default="F7", choices=[f"F{n}" for n in range(2, 13)])
     parser.add_argument("--profile", default="balanced", choices=PROFILES)
     parser.add_argument("--game", default="poe1", choices=GAMES)
     parser.add_argument("--no-log", action="store_true", help="do not read the game's Client.txt")
     parser.add_argument("--parent-pid", type=int, help="exit when this launcher process ends")
     args = parser.parse_args()
     parent = kernel32.OpenProcess(SYNCHRONIZE, False, args.parent_pid) if args.parent_pid else None
-    keys = (args.hotkey, args.extended_hotkey, args.equip_hotkey)
+    keys = (args.hotkey, args.extended_hotkey, args.equip_hotkey, args.price_hotkey)
     if len(set(keys)) != len(keys):
         parser.error("hotkeys must be different")
     C.windll.user32.SetProcessDPIAware()
@@ -747,8 +852,19 @@ def main():
             panel.set_message(f"Не вдалося відкрити PoB: {error}", WARN)
 
     panel = GearPanel(overlay.root, commands.put, open_pob)
+    store = PriceStore(args.game, game.user_dir)
+    price_panel = PricePanel(overlay.root, f"Ціни {game.name} · PoE Item Compare")
+    price_panel.set_book(store.book, store.error)
+
+    def keep_prices():
+        while not stop.is_set():
+            if store.refresh() or store.error:
+                events.put(("prices_loaded", None))
+            stop.wait(60)
+
+    threading.Thread(target=keep_prices, daemon=True).start()
     thread = threading.Thread(target=worker, args=(events, commands, stop, hotkeys, args.profile, not args.no_log,
-                                    args.game, bool(args.parent_pid)),
+                                    args.game, bool(args.parent_pid), store),
                               daemon=True)
     thread.start()
     if args.parent_pid:
@@ -770,7 +886,7 @@ def main():
                     overlay.hide()
                 elif kind == "ready":
                     print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {args.hotkey} коротко, "
-                          f"{args.extended_hotkey} розширено, {args.equip_hotkey} вдягнути.", flush=True)
+                          f"{args.extended_hotkey} розширено, {args.equip_hotkey} вдягнути, {args.price_hotkey} ціни.", flush=True)
                 elif kind == "gear_state":
                     panel.update(value)
                     panel.set_message("Файл PoB не змінюється")
@@ -781,6 +897,13 @@ def main():
                     panel.set_message(value, WARN)
                 elif kind == "open_gear":
                     panel.present()
+                elif kind == "prices":
+                    card, entries, area, x, y = value
+                    overlay.show_prices(card, entries, area, x, y, store.book.price_label if store.book else str)
+                elif kind == "prices_loaded":
+                    price_panel.set_book(store.book, store.error)
+                elif kind == "open_prices":
+                    price_panel.present()
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":

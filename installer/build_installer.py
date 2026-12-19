@@ -1,4 +1,5 @@
 """Builds dist/PoE Item Compare Setup.exe using only Python and the .NET compiler in Windows."""
+import os
 import pathlib
 import shutil
 import struct
@@ -71,6 +72,21 @@ def compile_exe(source, output, icon):
         raise SystemExit(f"compile failed: {source.name}\n{result.stdout}\n{result.stderr}")
 
 
+def compile_screen_text(output):
+    """The OCR helper needs the Windows Runtime metadata that every Windows 10/11 has."""
+    metadata = pathlib.Path(os.environ["WINDIR"]) / "System32" / "WinMetadata"
+    names = ("System", "System.Core", "System.Drawing", "System.Runtime",
+             "System.Runtime.InteropServices.WindowsRuntime", "System.Runtime.WindowsRuntime")
+    command = [str(CSC), "/nologo", "/target:exe", "/optimize+", "/platform:x64", "/codepage:65001", f"/out:{output}"]
+    command += [f"/r:{FRAMEWORK / (name + '.dll')}" for name in names]
+    command += [f"/r:{metadata / f'Windows.{name}.winmd'}"
+                for name in ("Foundation", "Globalization", "Graphics", "Media", "Storage")]
+    result = subprocess.run(command + [str(INSTALLER / "ScreenText.cs")], capture_output=True, text=True,
+                            encoding="mbcs", errors="replace")
+    if result.returncode:
+        raise SystemExit(f"compile failed: ScreenText.cs\n{result.stdout}\n{result.stderr}")
+
+
 def pob_files():
     for copy in POB_COPIES:
         yield from pob_copy_files(copy)
@@ -134,6 +150,7 @@ def main():
     stub = BUILD / "setup_stub.exe"
     compile_exe(INSTALLER / "Launcher.cs", app, icon)
     compile_exe(INSTALLER / "Setup.cs", stub, icon)
+    compile_screen_text(BUILD / "ScreenText.exe")
     print("compiled")
 
     target = DIST / SETUP_EXE
@@ -142,6 +159,7 @@ def main():
     count = 0
     with zipfile.ZipFile(temporary, "a", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         archive.write(app, APP_EXE)
+        archive.write(BUILD / "ScreenText.exe", "app/ScreenText.exe")
         archive.writestr("runtime/python314._pth", "Lib\r\nDLLs\r\n.\r\n")
         for group in (source_files(), pob_files(), i18n_files(), runtime_files()):
             for path, name in group:

@@ -96,7 +96,8 @@ sealed class Tray : ApplicationContext
         ContextMenuStrip menu = new ContextMenuStrip();
         menu.Items.Add(status);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Спорядження", null, delegate { OpenGear(); });
+        menu.Items.Add("Спорядження", null, delegate { SendToOverlay("open_gear"); });
+        menu.Items.Add("Ціни", null, delegate { SendToOverlay("open_prices"); });
         ToolStripMenuItem games = new ToolStripMenuItem("Гра");
         poe1Item.Click += delegate { SwitchGame("poe1", false); };
         poe2Item.Click += delegate { SwitchGame("poe2", false); };
@@ -117,7 +118,7 @@ sealed class Tray : ApplicationContext
         icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         icon.Text = Program.AppName;
         icon.Visible = true;
-        icon.DoubleClick += delegate { OpenGear(); };
+        icon.DoubleClick += delegate { SendToOverlay("open_gear"); };
         icon.BalloonTipClicked += delegate { if (balloonOpensReleases) OpenReleases(); };
         try
         {
@@ -307,8 +308,8 @@ sealed class Tray : ApplicationContext
         lastLine = line;
         if (line.StartsWith("Готово"))
         {
-            SetStatus(GameName + ": F8, F9, F10");
-            Balloon(GameName + " готово. Наведи курсор на річ у грі: F8 коротко, F9 розширено, F10 вдягнути.", ToolTipIcon.Info);
+            SetStatus(GameName + ": F7, F8, F9, F10");
+            Balloon(GameName + " готово. Наведи курсор на річ у грі: F8 коротко, F9 розширено, F10 вдягнути, F7 ціни.", ToolTipIcon.Info);
         }
         else if (line.StartsWith("SWITCH_GAME "))
         {
@@ -326,7 +327,7 @@ sealed class Tray : ApplicationContext
         }
         else if (line.StartsWith("Білд оновлено"))
         {
-            SetStatus(GameName + ": F8, F9, F10");
+            SetStatus(GameName + ": F7, F8, F9, F10");
         }
     }
 
@@ -338,13 +339,13 @@ sealed class Tray : ApplicationContext
         Balloon("Оверлей зупинився. " + lastLine, ToolTipIcon.Warning);
     }
 
-    void OpenGear()
+    void SendToOverlay(string command)
     {
         try
         {
             if (process != null && !process.HasExited)
             {
-                process.StandardInput.WriteLine("open_gear");
+                process.StandardInput.WriteLine(command);
                 process.StandardInput.Flush();
                 return;
             }
@@ -393,11 +394,12 @@ sealed class Tray : ApplicationContext
             "Програма сама перемикається на гру, вікно якої активне.\n" +
             "Гра може бути англійською або російською. Російський текст перекладається словниками " +
             "Awakened PoE Trade та Exiled Exchange 2 (ліцензія MIT).\n\n" +
-            "F8: коротка картка\nF9: розширена картка\nF10: додати вдягнуту річ у панель «Спорядження»\n\n" +
+            "F8: коротка картка\nF9: розширена картка\nF10: додати вдягнуту річ у панель «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\n\n" +
             "Клавіші діють лише в активному вікні гри. Одне натискання: один Ctrl+C і одне читання буфера. " +
+            "F7 ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
             "Лог Client.txt читається лише для нагадування про застарілі дані.\n\n" +
             "Версія " + AppInfo.Version + ". При запуску програма один раз питає api.github.com, чи є новіша версія; " +
-            "нічого не завантажує сама.\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer,
+            "оновлень сама не ставить. Ціни з poe.ninja оновлюються через сховище програми на GitHub.\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer,
             Program.AppName);
     }
 
