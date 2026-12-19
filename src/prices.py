@@ -53,6 +53,10 @@ def category_label(category):
     return CATEGORIES.get(category) or ("Унікальні" if category.startswith("Unique") else category)
 
 
+def _short(number):
+    return f"{number:.0f}" if number >= 100 else f"{number:.3g}"
+
+
 def _count(token):
     match = COUNT.match(token.strip(".,:;()"))
     return int(next(group for group in match.groups() if group)) if match else None
@@ -97,10 +101,10 @@ class PriceBook:
     def format(self, value):
         """A value in the league's primary currency as the player would say it."""
         if self.divine and value >= 0.5 * self.divine:
-            return f"{value / self.divine:.3g} div"
+            return f"{_short(value / self.divine)} div"
         if self.chaos and (value >= self.chaos or not self.exalted):
             chaos = value / self.chaos
-            return f"{chaos:.3g} chaos" if chaos >= 0.1 else "<0.1 chaos"
+            return f"{_short(chaos)} chaos" if chaos >= 0.1 else "<0.1 chaos"
         exalted = value / self.exalted if self.exalted else 0
         return f"{exalted:.2g} ex" if exalted >= 0.1 else "<0.1 ex"
 

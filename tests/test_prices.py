@@ -48,6 +48,8 @@ def main():
     check("currency names have Russian names", all(ru.values()))
     check("formats", (book.format(14.4), book.format(0.13), book.format(1 / 300)) == ("14.4 div", "2.6 chaos", "1 ex"))
 
+    check("large prices in full", (book.format(1330), book.format(99.96)) == ("1330 div", "100 div"))
+
     copied = f"Класс предмета: Валюта\nРедкость: Валюта\n{ru['Chaos Orb']}\n--------\nРазмер стопки: 7/20\n--------\nтекст"
     entry = book.for_item_text(copied)
     check("copied stack", entry["name"] == "Chaos Orb" and entry["count"] == 7 and abs(entry["total"] - 0.35) < 1e-9)
