@@ -3,16 +3,11 @@ import tkinter as tk
 from tkinter import ttk
 
 from prices import STALE_SECONDS, category_label, fold
+from theme import BG, FG, GOLD, INK, LINE, MUTED, RAISED, TEXT_FONT, WARN, age_text, label
 
-BG, FG, MUTED, WARN, GOOD, LINE = "#15151a", "#f4f4f5", "#a1a1aa", "#fbbf24", "#4ade80", "#2a2a33"
 KEY = "#010203"  # drawn as see-through
 ALL = "Усі категорії"
 MAX_ROWS = 300
-
-
-def age_text(seconds):
-    minutes = int(seconds // 60)
-    return f"{minutes} хв тому" if minutes < 120 else f"{minutes // 60} год тому"
 
 
 def source_note(book):
@@ -37,7 +32,7 @@ def tag_place(name, size, area, taken):
 
 
 class PriceMarks:
-    """Click-through tags next to every priced name; the most valuable one gets a frame."""
+    """Click-through tags next to every priced name; the most valuable one gets a frame and a gold tag."""
 
     def __init__(self, root, make_click_through):
         self.win = tk.Toplevel(root)
@@ -49,26 +44,25 @@ class PriceMarks:
         self.canvas.pack(fill="both", expand=True)
         self.make_click_through = make_click_through
 
-    def show(self, area, entries, label):
+    def show(self, area, entries, price):
         left, top, width, height = area
         self.canvas.delete("all")
         taken = [entry["box"] for entry in entries]
         for index, entry in enumerate(entries):
             x, y, w, h = entry["box"]
             best = index == 0 and len(entries) > 1
-            color = GOOD if best else FG
             if best:
-                self.canvas.create_rectangle(x - 6, y - 5, x + w + 6, y + h + 5, outline=GOOD, width=2)
-            text = ("★ " if best else "") + label(entry)
+                self.canvas.create_rectangle(x - 6, y - 5, x + w + 6, y + h + 5, outline=GOLD, width=2)
             size = -max(13, min(20, int(h)))
-            item = self.canvas.create_text(0, 0, text=text, fill=color, anchor="nw", font=("Segoe UI", size, "bold"))
+            item = self.canvas.create_text(0, 0, text=price(entry), fill=INK if best else FG, anchor="nw",
+                                           font=(TEXT_FONT, size, "bold"))
             box = self.canvas.bbox(item)
             place = tag_place((x, y, w, h), (box[2] - box[0] + 10, box[3] - box[1] + 4), (width, height), taken)
             taken.append((*place, box[2] - box[0] + 10, box[3] - box[1] + 4))
             self.canvas.move(item, place[0] + 5 - box[0], place[1] + 2 - box[1])
             box = self.canvas.bbox(item)
-            back = self.canvas.create_rectangle(box[0] - 5, box[1] - 2, box[2] + 5, box[3] + 2, fill=BG,
-                                                outline=GOOD if best else LINE)
+            back = self.canvas.create_rectangle(box[0] - 5, box[1] - 2, box[2] + 5, box[3] + 2, fill=GOLD if best else BG,
+                                                outline=GOLD if best else LINE)
             self.canvas.tag_lower(back, item)
         self.win.geometry(f"{width}x{height}+{left}+{top}")
         self.win.deiconify()
@@ -79,64 +73,59 @@ class PriceMarks:
         self.win.withdraw()
 
 
-class PricePanel:
-    def __init__(self, root, title):
-        self.book, self.categories = None, {}
-        self.win = tk.Toplevel(root)
-        self.win.withdraw()
-        self.win.title(title)
-        self.win.configure(bg=BG)
-        self.win.geometry("640x620")
-        self.win.minsize(480, 360)
-        self.win.attributes("-topmost", True)
-        self.win.protocol("WM_DELETE_WINDOW", self.win.withdraw)
-        style = ttk.Style(self.win)
-        style.theme_use("clam")
-        style.configure("Price.Treeview", background=BG, fieldbackground=BG, foreground=FG, rowheight=24,
-                        borderwidth=0, font=("Segoe UI", 10))
-        style.configure("Price.Treeview.Heading", background=LINE, foreground=MUTED, relief="flat",
-                        font=("Segoe UI", 9, "bold"))
-        style.map("Price.Treeview", background=[("selected", "#3a3a47")], foreground=[("selected", FG)])
-        style.configure("Price.TCombobox", fieldbackground=LINE, background=LINE, foreground=FG, arrowcolor=FG)
-        style.map("Price.TCombobox", fieldbackground=[("readonly", LINE)], foreground=[("readonly", FG)])
+class PricePanel(tk.Frame):
+    """The "Ціни" tab."""
 
-        top = tk.Frame(self.win, bg=BG, padx=14, pady=12)
+    def __init__(self, parent, fonts):
+        super().__init__(parent, bg=BG)
+        self.book, px = None, fonts.px
+        top = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
         top.pack(fill="x")
-        self.query = tk.StringVar()
-        entry = tk.Entry(top, textvariable=self.query, bg=LINE, fg=FG, insertbackground=FG, relief="flat",
-                         font=("Segoe UI", 11))
-        entry.pack(side="left", fill="x", expand=True, ipady=5)
-        self.category = tk.StringVar(value=ALL)
-        self.chooser = ttk.Combobox(top, textvariable=self.category, state="readonly", width=30, height=30,
-                                    style="Price.TCombobox")
-        self.chooser.pack(side="left", padx=(10, 0), ipady=3)
-        self.note = tk.Label(self.win, bg=BG, fg=MUTED, anchor="w", padx=14, pady=8, font=("Segoe UI", 9),
-                             justify="left", wraplength=600)
-        self.note.pack(side="bottom", fill="x")
-        holder = tk.Frame(self.win, bg=BG, padx=14)
-        holder.pack(fill="both", expand=True)
-        self.table = ttk.Treeview(holder, columns=("category", "price"), style="Price.Treeview")
-        for column, text, width, anchor in (("#0", "Назва", 310, "w"), ("category", "Категорія", 170, "w"),
-                                            ("price", "Ціна", 110, "e")):
+        self.query = tk.StringVar(self)
+        field = tk.Frame(top, bg=RAISED, highlightthickness=1, highlightbackground=LINE)
+        field.pack(side="left", fill="x", expand=True)
+        self.entry = tk.Entry(field, textvariable=self.query, bg=RAISED, fg=FG, insertbackground=FG, relief="flat",
+                              bd=0, highlightthickness=0, font=fonts.get(14), selectbackground=GOLD,
+                              selectforeground=INK)
+        self.entry.pack(fill="x", padx=px(10), pady=px(6))
+        self.hint = label(field, fonts, "Назва російською або англійською", MUTED, 14)
+        self.hint.bind("<Button-1>", lambda _: self.entry.focus_set())
+        self.entry.bind("<FocusIn>", lambda _: field.configure(highlightbackground=GOLD))
+        self.entry.bind("<FocusOut>", lambda _: field.configure(highlightbackground=LINE))
+        self.category = tk.StringVar(self, value=ALL)
+        self.chooser = ttk.Combobox(top, textvariable=self.category, state="readonly", width=24, height=24,
+                                    style="Dark.TCombobox", font=fonts.get(13))
+        self.chooser.pack(side="left", fill="y", padx=(px(10), 0))
+        self.note = label(self, fonts, "", MUTED, 12, wrap=700)
+        self.note.pack(side="bottom", anchor="w", padx=px(20), pady=px(10))
+
+        holder = tk.Frame(self, bg=BG)
+        holder.pack(fill="both", expand=True, padx=(px(20), px(6)))
+        self.table = ttk.Treeview(holder, columns=("english", "category", "price"), style="Dark.Treeview",
+                                  selectmode="browse", height=5)
+        for column, text, width, anchor in (("#0", "Назва", 240, "w"), ("english", "Англійською", 200, "w"),
+                                            ("category", "Категорія", 140, "w"), ("price", "Ціна", 110, "e")):
             self.table.heading(column, text=text, anchor=anchor)
-            self.table.column(column, width=width, anchor=anchor, stretch=column == "#0")
-        scroll = tk.Scrollbar(holder, orient="vertical", command=self.table.yview)
+            self.table.column(column, width=px(width), minwidth=px(70), anchor=anchor,
+                              stretch=column in ("#0", "english"))
+        scroll = ttk.Scrollbar(holder, orient="vertical", command=self.table.yview, style="Slim.Vertical.TScrollbar")
         self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
+        scroll.pack(side="right", fill="y", padx=(px(6), 0))
         self.table.pack(side="left", fill="both", expand=True)
+        self.empty = label(holder, fonts, "Нічого не знайдено", MUTED, 14)
         self.query.trace_add("write", lambda *_: self.fill())
-        self.chooser.bind("<<ComboboxSelected>>", lambda _: self.fill())
+        self.chooser.bind("<<ComboboxSelected>>", lambda _: (self.chooser.selection_clear(), self.fill()))
         self.set_book(None, None)
 
     def set_book(self, book, error):
         self.book = book
-        if not book:
+        if book:
+            labels = sorted({category_label(item["category"]) for item in book.items})
+            self.chooser.configure(values=[ALL] + labels)
+            self.note.configure(text=source_note(book) + ". «≈»: мало угод, ціна неточна. «від»: залежить від ролів.",
+                                fg=WARN if book.age() > STALE_SECONDS else MUTED)
+        else:
             self.note.configure(text="Ціни ще не завантажено" + (f": {error}" if error else "..."), fg=WARN)
-            return
-        labels = sorted({category_label(item["category"]) for item in book.items})
-        self.chooser.configure(values=[ALL] + labels)
-        self.note.configure(text=source_note(book) + ". «≈»: мало угод, ціна неточна. «від»: залежить від ролів.",
-                            fg=MUTED)
         self.fill()
 
     def rows(self):
@@ -147,15 +136,24 @@ class PricePanel:
         return sorted(found, key=lambda item: -item["value"])[:MAX_ROWS]
 
     def fill(self):
+        if self.query.get():
+            self.hint.place_forget()
+        else:
+            self.hint.place(in_=self.entry, x=2, rely=0.5, anchor="w")
+        top = self.table.yview()[0]
         self.table.delete(*self.table.get_children())
-        if not self.book:
-            return
-        for item in self.rows():
+        rows = self.rows() if self.book else []
+        for item in rows:
             entry = {"total": item["value"], "value": item["value"], "max": item.get("max", item["value"]),
                      "thin": item["thin"], "unsure": False}
-            name = f"{item['ru']}  ·  {item['name']}" if item["ru"] else item["name"]
-            self.table.insert("", "end", text=name, values=(category_label(item["category"]), self.book.price_label(entry)))
-
-    def present(self):
-        self.win.deiconify()
-        self.win.lift()
+            self.table.insert("", "end", text=item["ru"] or item["name"],
+                              values=(item["name"] if item["ru"] else "", category_label(item["category"]),
+                                      self.book.price_label(entry)))
+        shown = (self.query.get(), self.category.get())
+        if shown == getattr(self, "shown", None):
+            self.table.yview_moveto(top)  # Fresh prices must not throw the list back to the start.
+        self.shown = shown
+        if self.book and not rows:
+            self.empty.place(in_=self.table, relx=0.5, rely=0.4, anchor="center")
+        else:
+            self.empty.place_forget()

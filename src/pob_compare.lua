@@ -293,7 +293,8 @@ function POB_gear()
 			-- PoE 2 limb and coin slots stay hidden while they are empty.
 			local special = slot.slotName:match("^Arm %d") or slot.slotName:match("^Leg %d") or slot.slotName:match("^Prospero")
 			if item or (not slot.nodeId and not special) then
-				result[#result + 1] = { slot = slot.slotName, item = item and item.name or "" }
+				result[#result + 1] = { slot = slot.slotName, item = item and item.name or "",
+					rarity = item and item.rarity or "" }
 			end
 		end
 	end

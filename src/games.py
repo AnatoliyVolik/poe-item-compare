@@ -36,7 +36,37 @@ def weapon_set(slot):
     return {None: 1, " Swap": 2, " Set 3": 3}[match.group(1)]
 
 
+SLOT_NAMES = {
+    "Weapon 1": "Основна рука", "Weapon 2": "Друга рука", "Helmet": "Шолом", "Body Armour": "Обладунок",
+    "Gloves": "Рукавиці", "Boots": "Чоботи", "Amulet": "Амулет", "Belt": "Пояс", "Ring": "Кільце",
+    "Flask": "Флакон", "Charm": "Оберіг", "Head": "Голова", "Body": "Тіло", "Arm": "Рука", "Leg": "Нога", "Jewel": "Самоцвіт",
+}
+
+
 def slot_label(slot):
     """PoB slot name as shown to the player: weapons are named by their weapon set."""
     number = weapon_set(slot)
-    return f"{slot[:8]} · сет {number}" if number else slot
+    if number:
+        return f"{SLOT_NAMES[slot[:8]]} · сет {number}"
+    if slot in SLOT_NAMES:
+        return SLOT_NAMES[slot]
+    match = re.fullmatch(r"(Ring|Flask|Charm|Jewel|Arm|Leg) (\d+)", slot)
+    if not match:
+        return slot
+    # Jewel numbers are passive tree node ids and mean nothing to the player.
+    return SLOT_NAMES[match[1]] if match[1] == "Jewel" else f"{SLOT_NAMES[match[1]]} {match[2]}"
+
+
+def slot_group(slot):
+    """Section of the gear list a slot belongs to."""
+    if weapon_set(slot):
+        return f"Зброя, сет {weapon_set(slot)}"
+    if slot in ("Helmet", "Body Armour", "Gloves", "Boots"):
+        return "Броня"
+    if slot in ("Amulet", "Belt") or slot.startswith("Ring"):
+        return "Прикраси"
+    if slot.startswith(("Flask", "Charm")):
+        return "Флакони"
+    if slot.startswith("Jewel"):
+        return "Самоцвіти"
+    return "Інше"

@@ -1,0 +1,87 @@
+"""Checks settings, the main window and card sizes. Every window stays off the screen."""
+import ctypes as C
+import json
+import pathlib
+import sys
+import tempfile
+import tkinter as tk
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from card_view import CardView  # noqa: E402
+from games import slot_group, slot_label  # noqa: E402
+from main_window import SAMPLE, MainWindow  # noqa: E402
+from settings import Settings  # noqa: E402
+from theme import age_text, dark_title_bar, split_name  # noqa: E402
+
+checks = []
+
+
+def check(name, condition):
+    checks.append(bool(condition))
+    print(f"[{'PASS' if condition else 'FAIL'}] {name}")
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    C.windll.user32.SetProcessDPIAware()
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder) / "ui.json"
+        settings = Settings(path)
+        check("default keys", settings.codes() == [0x77, 0x78, 0x79, 0x76])
+        settings.set_key("compare", "F7")
+        check("used key is swapped", settings.keys["compare"] == "F7" and settings.keys["prices"] == "F8")
+        settings.scale = 120
+        settings.save()
+        check("settings survive restart", Settings(path).keys == settings.keys and Settings(path).scale == 120)
+        for broken in ("", "[]", json.dumps({"keys": {"compare": "F8"}, "scale": 5000, "profile": []}),
+                       json.dumps({"keys": dict.fromkeys(settings.keys, "F8")})):
+            path.write_text(broken, encoding="utf-8")
+            loaded = Settings(path)
+            check(f"broken file gives defaults: {broken[:24]!r}", loaded.scale == 100 and loaded.keys["compare"] == "F8"
+                  and len(set(loaded.keys.values())) == 4)
+        path.unlink()
+
+        check("slot names", (slot_label("Weapon 1 Swap"), slot_label("Ring 2"), slot_label("Jewel 28475"), slot_label("Odd"))
+              == ("Основна рука · сет 2", "Кільце 2", "Самоцвіт", "Odd"))
+        check("slot groups", (slot_group("Weapon 2"), slot_group("Charm 1"), slot_group("Head"))
+              == ("Зброя, сет 1", "Флакони", "Інше"))
+        check("item name parts", split_name("A, B") == ("A", "B") and split_name("Magic Flask") == ("Magic Flask", ""))
+        check("ages", [age_text(s) for s in (5, 600, 3 * 3600, 5 * 86400)]
+              == ["щойно", "10 хв тому", "3 год тому", "5 дн. тому"])
+
+        root = tk.Tk()
+        root.withdraw()
+        view = CardView(tk.Canvas(root), 1)
+        small = view.draw(SAMPLE)
+        view.set_scale(1.4)
+        large = view.draw(SAMPLE)
+        check("card grows with the scale", 1.3 < large[0] / small[0] < 1.5 and large[1] > small[1] * 1.25)
+
+        sent, changes = [], []
+        settings = Settings(path)
+        window = MainWindow(root, "Test", settings, sent.append, lambda: sent.append("pob"), lambda: changes.append(1))
+        window.win.attributes("-topmost", False)
+        window.win.geometry("780x800-4000-4000")
+        window.placed = True
+        dark_title_bar(window.win)
+        for name in ("settings", "prices", "gear"):
+            window.present(name)
+            root.update()
+            shown = [key for key, page in window.pages.items() if page.winfo_ismapped()]
+            check(f"only the {name} tab is shown", shown == [name])
+        check("no build: undo is off", not window.gear.undo_button.enabled)
+        window.options.choosers["compare"].set("F9")
+        window.options.pick_key("compare")
+        check("new key is applied and shown", changes and settings.keys["compare"] == "F9"
+              and window.options.choosers["details"].get() == "F8"
+              and "F9" in [child["text"] for child in window.hints.winfo_children()][1])
+        window.options.pick("scale", 140)
+        check("setting is applied", len(changes) == 2 and settings.scale == 140)
+        root.destroy()
+    print(f"\nfailed: {checks.count(False)}")
+    return 1 if False in checks else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -21,12 +21,15 @@ from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 from game_log import GameLog, log_path_for  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
-from gear_panel import GearPanel  # noqa: E402
+from card_view import CardView  # noqa: E402
+from main_window import MainWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
-from price_panel import PriceMarks, PricePanel, source_note  # noqa: E402
+from price_panel import PriceMarks, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
+from settings import ACTIONS, KEYS, Settings  # noqa: E402
+from theme import BG, WARN, age_text, screen_scale, short_verdict  # noqa: E402
 
 user32 = C.WinDLL("user32", use_last_error=True)
 kernel32 = C.WinDLL("kernel32", use_last_error=True)
@@ -55,10 +58,7 @@ SWP_SHOWWINDOW = 0x40
 SWP_HIDEWINDOW = 0x80
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
 
-COLORS = {"better": "#4ade80", "worse": "#f87171", "mixed": "#fbbf24", "same": "#a1a1aa"}
-BG, FG, MUTED, WARN = "#15151a", "#f4f4f5", "#a1a1aa", "#fbbf24"
 APPROXIMATE_TYPES = ("Flask", "Tincture", "Jewel")
-CARD_SECONDS = 12
 CURSOR_LEAVE_PX = 160
 MAX_SLOTS = 3
 PER_WEAPON_SET = 2
@@ -230,6 +230,11 @@ def classify_item_text(text):
     return "unknown"
 
 
+def item_rarity(text):
+    match = re.search(r"^Rarity: (\w+)", text, re.M)
+    return match[1].upper() if match else ""
+
+
 def message_card(title, body, tone="mixed"):
     return {"title": title, "rows": [], "note": body, "tone": tone}
 
@@ -256,11 +261,9 @@ def build_card(result, build_time, now=None):
             "dps": option["dps_pct"], "ehp": option["ehp_pct"], "warnings": option["warnings"][:3],
             "best": option is best, "set": weapon_set(option["slot"]),
         })
-    minutes = int(((now or time.time()) - build_time) // 60)
-    age = "щойно" if minutes < 1 else f"{minutes} хв тому"
-    note = f"Білд збережено: {age}"
+    note = f"Білд збережено: {age_text((now or time.time()) - build_time)}"
     if result.get("activation"):
-        note = "Ефект при активації: F9. " + note
+        note = "Це після активації: дивись детальну картку. " + note
     elif result["type"].startswith(APPROXIMATE_TYPES):
         note = "Оцінка приблизна для цього типу. " + note
     return {"title": result["item"], "rows": rows, "note": note, "tone": best["verdict"]}
@@ -276,16 +279,16 @@ def build_extended_card(result, build_time, now=None):
     headline = next(row for row in base["rows"] if row["best"])
     subtitle = "Якщо активувати цей предмет" if activation else f"{slot_label(best['slot'])} · {best['replaces'] or 'порожній слот'}"
     others = [
-        f"{row['slot']}: {row['label']}  DPS {row['dps']:+.1f}%  EHP {row['ehp']:+.1f}%"
+        f"{row['slot']}: {short_verdict(row['label'])}  DPS {row['dps']:+.1f}%  EHP {row['ehp']:+.1f}%"
         for row in base["rows"] if row is not headline
     ]
     effects = [f"+ {name}" for name in best["effects_gained"]] + [f"− {name}" for name in best["effects_lost"]]
     return {
-        "title": result["item"], "subtitle": subtitle, "rows": [], "groups": stat_groups(result["before"] if activation else best["before"], target),
+        "title": result["item"], "subtitle": subtitle, "activated": bool(activation), "rows": [], "groups": stat_groups(result["before"] if activation else best["before"], target),
         "headline": headline, "others": others, "effects": effects,
         "warnings": headline["warnings"], "unsupported": result.get("unsupported", [])[:4],
         "unsupported_more": max(0, len(result.get("unsupported", [])) - 4),
-        "note": base["note"].replace("Ефект при активації: F9. ", ""), "tone": headline["verdict"],
+        "note": base["note"].replace("Це після активації: дивись детальну картку. ", ""), "tone": headline["verdict"],
     }
 
 
@@ -411,7 +414,9 @@ class Engine:
             "label": LABELS[option["verdict"]], "dps": option["dps_pct"], "ehp": option["ehp_pct"],
             "warnings": option["warnings"][:2],
         } for option in sorted(result["options"], key=lambda o: weapon_set(o["slot"]))]
-        return {"raw": text, "item": result["item"], "title": title, "options": options,
+        for option in options:
+            option["best"] = option["slot"] == result["options"][0]["slot"]
+        return {"raw": text, "rarity": item_rarity(text), "item": result["item"], "title": title, "options": options,
                 "untranslated": len(missed)}, None
 
     def _reset_log(self):
@@ -457,6 +462,8 @@ class Engine:
             if title and "error" not in result:
                 result["item"] = title
             card = make_card(result, self.mtime)
+            if "error" not in result and result["options"]:
+                card["rarity"] = item_rarity(text)
             if missed:
                 card["note"] = f"Не перекладено рядків: {len(missed)}, вони не враховані. {card['note']}"
             return self.with_reminder(card)
@@ -507,8 +514,8 @@ def price_card(book, entries, hovered=None):
         count = hovered["count"]
         each = f" ({count} × {book.format(hovered['value'])})" if count > 1 else ""
         single = {"title": hovered["title"], "price": book.price_label(hovered) + each}
-    return {"prices": rows, "hovered": single, "note": note, "tone": "better" if rows or single else "same",
-            "title": "Найдорожче на екрані" if len(rows) > 1 else "Ціна"}
+    return {"prices": rows, "hovered": single, "note": note, "tone": "same",
+            "title": "На екрані, від найдорожчого" if len(rows) > 1 else "На екрані"}
 
 
 def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
@@ -530,11 +537,17 @@ def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     return price_card(store.book, entries, hovered), entries, box
 
 
+def unregister_keys(hotkeys):
+    for index in range(1, len(hotkeys) + 1):
+        user32.UnregisterHotKey(None, index)
+
+
 def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None):
     reader = ScreenReader()
     message = W.MSG()
     user32.PeekMessageW(C.byref(message), None, 0, 0, 0)
     registered = False
+    busy = []
     asked_switch = None
     try:
         engine = Engine(profile, game=game)
@@ -544,7 +557,15 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
         next_check = 0
         while not stop.is_set():
             while not commands.empty():
-                run_gear_command(engine, commands.get_nowait(), events)
+                command = commands.get_nowait()
+                if command[0] == "settings":
+                    if registered:
+                        unregister_keys(hotkeys)
+                        registered = False
+                    _, hotkeys, engine.profile = command
+                    busy = []
+                else:
+                    run_gear_command(engine, command, events)
             foreground, game_exe = foreground_game()
             active = foreground == game
             if follow_game and foreground and foreground != game and foreground != asked_switch:
@@ -554,20 +575,15 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                 engine.attach_log(game_exe)
                 use_log = engine.log is not None
             if active != registered:
+                registered = active
                 if active:
-                    results = [user32.RegisterHotKey(None, index, MOD_NOREPEAT, key)
-                               for index, key in enumerate(hotkeys, start=1)]
-                    registered = all(results)
-                    if not registered:
-                        for index in range(1, len(hotkeys) + 1):
-                            user32.UnregisterHotKey(None, index)
-                        events.put(("fatal", "Клавішу вже зайняла інша програма. Вибери іншу через "
-                                             "--hotkey, --extended-hotkey, --equip-hotkey або --price-hotkey."))
-                        return
+                    failed = [index for index, key in enumerate(hotkeys)
+                              if not user32.RegisterHotKey(None, index + 1, MOD_NOREPEAT, key)]
+                    if failed != busy:
+                        busy = failed
+                        events.put(("keys_busy", failed))
                 else:
-                    for index in range(1, len(hotkeys) + 1):
-                        user32.UnregisterHotKey(None, index)
-                    registered = False
+                    unregister_keys(hotkeys)
                     events.put(("hide", None))
             now = time.monotonic()
             if now >= next_check:
@@ -611,39 +627,42 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
     finally:
         reader.close()
         if registered:
-            for index in range(1, len(hotkeys) + 1):
-                user32.UnregisterHotKey(None, index)
+            unregister_keys(hotkeys)
 
 
 def read_launcher_commands(events):
     """The tray app asks for the gear window through standard input."""
     try:
         for line in sys.stdin:
-            if line.strip() == "open_gear":
-                events.put(("open_gear", None))
-            elif line.strip() == "open_prices":
-                events.put(("open_prices", None))
+            if line.strip() in ("open_gear", "open_prices", "open_settings"):
+                events.put(("open", line.strip()[len("open_"):]))
     except (OSError, ValueError):
         pass
 
 
 class Overlay:
-    def __init__(self):
+    def __init__(self, settings=None):
         self.root = tk.Tk()
         self.root.title("PoE Item Compare")
         self.root.overrideredirect(True)
-        self.root.configure(bg=COLORS["same"])
+        self.root.configure(bg=BG)
         self.root.geometry("10x10-3000-3000")
-        self.root.attributes("-topmost", True, "-alpha", 0.96)
-        self.frame = tk.Frame(self.root, bg=BG, padx=12, pady=9)
-        self.frame.pack(padx=2, pady=2)
+        self.root.attributes("-topmost", True, "-alpha", 0.97)
+        self.canvas = tk.Canvas(self.root, bg=BG, highlightthickness=0, bd=0)
+        self.canvas.pack()
+        self.view = CardView(self.canvas, 1)
         self.root.update()
         self.hwnd = self.click_through(self.root)
         self.marks = PriceMarks(self.root, self.click_through)
         self.anchor = None
         self.stay = False
         self.hide_at = 0
+        self.apply(settings or Settings())
         self.hide()
+
+    def apply(self, settings):
+        self.seconds = settings.seconds
+        self.view.set_scale(screen_scale(self.root) * settings.scale / 100)
 
     @staticmethod
     def click_through(window):
@@ -658,76 +677,8 @@ class Overlay:
         user32.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | 0x1 | 0x2 | 0x4)
         self.anchor = None
 
-    def label(self, parent, text, color=FG, size=10, bold=False, **grid):
-        font = ("Segoe UI", size, "bold" if bold else "normal")
-        widget = tk.Label(parent, text=text, fg=color, bg=BG, font=font, anchor="w", justify="left", wraplength=340)
-        widget.grid(sticky="w", **grid)
-        return widget
-
     def draw(self, card):
-        for child in self.frame.winfo_children():
-            child.destroy()
-        self.root.configure(bg=COLORS[card["tone"]])
-        if "groups" in card:
-            self.draw_extended(card)
-            return
-        if "prices" in card:
-            self.draw_prices(card)
-            return
-        self.label(self.frame, card["title"], size=11, bold=True, row=0, column=0, columnspan=2)
-        sets = sorted({entry.get("set", 0) for entry in card["rows"]})
-        if len(sets) > 1:
-            # Weapons: one column per weapon set.
-            for column, number in enumerate(sets):
-                box = tk.Frame(self.frame, bg=BG)
-                box.grid(row=1, column=column, sticky="nw", padx=(0 if column == 0 else 22, 0))
-                self.label(box, f"Сет {number}" if number else "Інше", FG, 10, True, row=0, column=0,
-                           columnspan=2, pady=(6, 0))
-                self.draw_rows(box, [entry for entry in card["rows"] if entry.get("set", 0) == number], 1, True)
-        else:
-            box = tk.Frame(self.frame, bg=BG)
-            box.grid(row=1, column=0, columnspan=2, sticky="nw")
-            self.draw_rows(box, card["rows"], 0)
-        if card["note"]:
-            note = self.label(self.frame, card["note"], WARN if card.get("stale") else MUTED, 9,
-                              row=2, column=0, columnspan=2, pady=(7, 0))
-            note.configure(wraplength=340 if len(sets) < 2 else 520)
-
-    def draw_rows(self, parent, rows, row, by_set=False):
-        for entry in rows:
-            color = COLORS[entry["verdict"]]
-            slot = entry["slot"].split(" · сет ")[0] if by_set else entry["slot"]
-            self.label(parent, entry["label"], color, 12, True, row=row, column=0, pady=(7, 0))
-            self.label(parent, f"{slot} · {entry['replaces']}", MUTED, 9,
-                       row=row, column=1, columnspan=2, padx=(10, 0), pady=(7, 0)).configure(wraplength=260)
-            row += 1
-            for offset, (name, value) in enumerate((("DPS", entry["dps"]), ("EHP", entry["ehp"]))):
-                tone = COLORS["better"] if value >= 0.5 else COLORS["worse"] if value <= -0.5 else MUTED
-                self.label(parent, f"{name} {value:+.1f}%", tone, 11, True,
-                           row=row, column=offset, padx=(0 if offset == 0 else 10, 0))
-            row += 1
-            for warning in entry["warnings"]:
-                self.label(parent, f"⚠ {warning}", WARN, 9, row=row, column=0, columnspan=3)
-                row += 1
-
-    def draw_prices(self, card):
-        row = 0
-        if card["hovered"]:
-            self.label(self.frame, card["hovered"]["title"], size=11, bold=True, row=row, column=0)
-            self.label(self.frame, card["hovered"]["price"], COLORS["better"], 12, True, row=row, column=1, padx=(18, 0))
-            row += 1
-        if card["prices"]:
-            self.label(self.frame, card["title"], MUTED, 9, True, row=row, column=0, columnspan=2,
-                       pady=(6 if row else 0, 2))
-            row += 1
-        for index, entry in enumerate(card["prices"]):
-            best = index == 0 and len(card["prices"]) > 1
-            color = COLORS["better"] if best else FG
-            self.label(self.frame, ("★ " if best else "") + entry["title"], color, 11 if best else 10, best,
-                       row=row, column=0)
-            self.label(self.frame, entry["price"], color, 11 if best else 10, True, row=row, column=1, padx=(18, 0))
-            row += 1
-        self.label(self.frame, card["note"], MUTED, 9, row=row, column=0, columnspan=2, pady=(7, 0))
+        return self.view.draw(card)
 
     def show_prices(self, card, entries, area, x, y, label):
         """A list goes to the corner of the game window so that it does not cover the rewards."""
@@ -739,64 +690,9 @@ class Overlay:
         self.stay = True
         self.hide_at = time.monotonic() + PRICE_SECONDS
 
-    def draw_extended(self, card):
-        head = card["headline"]
-        self.label(self.frame, card["title"], size=11, bold=True, row=0, column=0, columnspan=2)
-        summary = tk.Frame(self.frame, bg=BG)
-        summary.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        self.label(summary, head["label"], COLORS[head["verdict"]], 12, True, row=0, column=0)
-        for column, (name, value) in enumerate((("DPS", head["dps"]), ("EHP", head["ehp"])), start=1):
-            tone = COLORS["better"] if value >= 0.5 else COLORS["worse"] if value <= -0.5 else MUTED
-            self.label(summary, f"{name} {value:+.1f}%", tone, 11, True, row=0, column=column, padx=(12, 0))
-        self.label(self.frame, card["subtitle"], MUTED, 9, row=2, column=0, columnspan=2)
-
-        columns = [tk.Frame(self.frame, bg=BG), tk.Frame(self.frame, bg=BG)]
-        columns[0].grid(row=3, column=0, sticky="nw", pady=(6, 0))
-        columns[1].grid(row=3, column=1, sticky="nw", pady=(6, 0), padx=(18, 0))
-        heights, rows = [0, 0], [0, 0]
-        for group in card["groups"]:
-            index = 0 if heights[0] <= heights[1] else 1
-            parent = columns[index]
-            self.label(parent, group["title"], FG, 9, True, row=rows[index], column=0, columnspan=2, pady=(4, 0))
-            rows[index] += 1
-            for entry in group["rows"]:
-                self.label(parent, entry["label"], MUTED, 9, row=rows[index], column=0)
-                color = COLORS["better"] if entry["improved"] else COLORS["worse"]
-                self.label(parent, f"{entry['old']} → {entry['new']}", color, 9,
-                           row=rows[index], column=1, padx=(10, 0))
-                rows[index] += 1
-            heights[index] += len(group["rows"]) + 2
-        if not card["groups"]:
-            self.label(columns[0], "Показники не змінюються", MUTED, 9, row=0, column=0)
-
-        row = 4
-        sections = [
-            ("Постійні ефекти флаконів", card["effects"], FG),
-            ("Попередження", [f"⚠ {text}" for text in card["warnings"]], WARN),
-            ("Інші слоти", card["others"], MUTED),
-        ]
-        unsupported = list(card["unsupported"])
-        if card["unsupported_more"]:
-            unsupported.append(f"і ще {card['unsupported_more']}")
-        sections.append(("Не враховано в розрахунку", unsupported, WARN))
-        for title, lines, color in sections:
-            if not lines:
-                continue
-            self.label(self.frame, title, FG, 9, True, row=row, column=0, columnspan=2, pady=(6, 0))
-            row += 1
-            for line in lines:
-                widget = self.label(self.frame, line, color, 9, row=row, column=0, columnspan=2)
-                widget.configure(wraplength=520)
-                row += 1
-        if card["note"]:
-            self.label(self.frame, card["note"], WARN if card.get("stale") else MUTED, 9,
-                       row=row, column=0, columnspan=2, pady=(6, 0))
-
     def show(self, card, x, y):
         self.stay = False
-        self.draw(card)
-        self.root.update_idletasks()
-        width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+        width, height = self.draw(card)
         left = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
         top = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
         right = left + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
@@ -808,7 +704,7 @@ class Overlay:
         user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), max(left, px), py, width, height,
                             SWP_NOACTIVATE | SWP_SHOWWINDOW)
         self.anchor = (x, y)
-        self.hide_at = time.monotonic() + CARD_SECONDS
+        self.hide_at = time.monotonic() + self.seconds
 
     def tick_visibility(self):
         if not self.anchor:
@@ -822,22 +718,24 @@ class Overlay:
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--hotkey", default="F8", choices=[f"F{n}" for n in range(2, 13)])
-    parser.add_argument("--extended-hotkey", default="F9", choices=[f"F{n}" for n in range(2, 13)])
-    parser.add_argument("--equip-hotkey", default="F10", choices=[f"F{n}" for n in range(2, 13)])
-    parser.add_argument("--price-hotkey", default="F7", choices=[f"F{n}" for n in range(2, 13)])
-    parser.add_argument("--profile", default="balanced", choices=PROFILES)
+    parser.add_argument("--hotkey", choices=KEYS)
+    parser.add_argument("--extended-hotkey", choices=KEYS)
+    parser.add_argument("--equip-hotkey", choices=KEYS)
+    parser.add_argument("--price-hotkey", choices=KEYS)
+    parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--game", default="poe1", choices=GAMES)
     parser.add_argument("--no-log", action="store_true", help="do not read the game's Client.txt")
     parser.add_argument("--parent-pid", type=int, help="exit when this launcher process ends")
     args = parser.parse_args()
     parent = kernel32.OpenProcess(SYNCHRONIZE, False, args.parent_pid) if args.parent_pid else None
-    keys = (args.hotkey, args.extended_hotkey, args.equip_hotkey, args.price_hotkey)
-    if len(set(keys)) != len(keys):
-        parser.error("hotkeys must be different")
+    settings = Settings()
+    for action, key in zip(ACTIONS, (args.hotkey, args.extended_hotkey, args.equip_hotkey, args.price_hotkey)):
+        if key:
+            settings.set_key(action, key)
+    if args.profile:
+        settings.profile = args.profile
     C.windll.user32.SetProcessDPIAware()
-    hotkeys = [0x70 + int(key[1:]) - 1 for key in keys]
-    overlay = Overlay()
+    overlay = Overlay(settings)
     events, commands, stop = queue.Queue(), queue.Queue(), threading.Event()
     game = GAMES[args.game]
 
@@ -849,12 +747,21 @@ def main():
         try:
             subprocess.Popen([str(game.pob_dir / game.pob_exe)], cwd=game.pob_dir)
         except OSError as error:
-            panel.set_message(f"Не вдалося відкрити PoB: {error}", WARN)
+            window.gear.set_message(f"Не вдалося відкрити PoB: {error}", WARN)
 
-    panel = GearPanel(overlay.root, commands.put, open_pob)
+    def settings_changed():
+        try:
+            settings.save()
+        except OSError as error:
+            print(f"settings not saved: {error}", flush=True)
+        overlay.apply(settings)
+        commands.put(("settings", settings.codes(), settings.profile))
+
+    window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
+                        settings_changed)
+    panel = window.gear
     store = PriceStore(args.game, game.user_dir)
-    price_panel = PricePanel(overlay.root, f"Ціни {game.name} · PoE Item Compare")
-    price_panel.set_book(store.book, store.error)
+    window.prices.set_book(store.book, store.error)
 
     def keep_prices():
         while not stop.is_set():
@@ -863,7 +770,7 @@ def main():
             stop.wait(60)
 
     threading.Thread(target=keep_prices, daemon=True).start()
-    thread = threading.Thread(target=worker, args=(events, commands, stop, hotkeys, args.profile, not args.no_log,
+    thread = threading.Thread(target=worker, args=(events, commands, stop, settings.codes(), settings.profile, not args.no_log,
                                     args.game, bool(args.parent_pid), store),
                               daemon=True)
     thread.start()
@@ -873,7 +780,6 @@ def main():
     print("Програма читає буфер обміну один раз на натискання клавіші.", flush=True)
     if not args.no_log:
         print("Лог Client.txt читається лише для нагадування про застарілі дані (вимкнути: --no-log).", flush=True)
-    panel.win.title(f"Спорядження {game.name} · PoE Item Compare")
     print(f"Гра: {game.name}. Завантаження білду...", flush=True)
 
     def tick():
@@ -885,25 +791,30 @@ def main():
                 elif kind == "hide":
                     overlay.hide()
                 elif kind == "ready":
-                    print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {args.hotkey} коротко, "
-                          f"{args.extended_hotkey} розширено, {args.equip_hotkey} вдягнути, {args.price_hotkey} ціни.", flush=True)
+                    print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {settings.keys['compare']} коротко, "
+                          f"{settings.keys['details']} детально, {settings.keys['equip']} вдягнути, "
+                          f"{settings.keys['prices']} ціни.", flush=True)
                 elif kind == "gear_state":
-                    panel.update(value)
+                    panel.update_state(value)
                     panel.set_message("Файл PoB не змінюється")
                 elif kind == "gear_candidate":
                     overlay.hide()
                     panel.show_candidate(value)
+                    window.present("gear")
                 elif kind == "gear_message":
                     panel.set_message(value, WARN)
-                elif kind == "open_gear":
-                    panel.present()
+                elif kind == "open":
+                    window.present(value)
+                elif kind == "keys_busy":
+                    names = [settings.keys[ACTIONS[index]] for index in value]
+                    window.options.show_busy(names)
+                    if names:
+                        print(f"KEYS_BUSY {', '.join(names)}", flush=True)
                 elif kind == "prices":
                     card, entries, area, x, y = value
                     overlay.show_prices(card, entries, area, x, y, store.book.price_label if store.book else str)
                 elif kind == "prices_loaded":
-                    price_panel.set_book(store.book, store.error)
-                elif kind == "open_prices":
-                    price_panel.present()
+                    window.prices.set_book(store.book, store.error)
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":

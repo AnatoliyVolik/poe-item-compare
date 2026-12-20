@@ -1,0 +1,179 @@
+"""One window with three tabs: gear, prices and settings."""
+import tkinter as tk
+from tkinter import ttk
+
+from card_view import CardView
+from gear_panel import GearPanel
+from price_panel import PricePanel
+from settings import KEYS
+from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
+                   label, screen_scale)
+
+WIDTH, HEIGHT = 780, 800
+TABS = (("gear", "Спорядження"), ("prices", "Ціни"), ("settings", "Налаштування"))
+KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"))
+KEY_TEXTS = (("compare", "Порівняти річ", "Коротка картка: краще чи гірше"),
+             ("details", "Показати детально", "Усі показники, що зміняться"),
+             ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
+             ("prices", "Ціни на екрані", "Підписує нагороди й виділяє найдорожчу"))
+SAMPLE = {
+    "title": "Печать бури, Кольцо с сапфиром", "rarity": "RARE", "tone": "better",
+    "note": "Так виглядатиме картка в грі",
+    "rows": [{"slot": "Кільце 1", "replaces": "Golem Nail, Coral Ring", "verdict": "better", "label": "КРАЩЕ",
+              "dps": 12.4, "ehp": -0.2, "warnings": [], "best": True, "set": 0}],
+}
+
+
+class SettingsPanel(tk.Frame):
+    def __init__(self, parent, fonts, settings, changed):
+        super().__init__(parent, bg=BG)
+        self.fonts, self.settings, self.changed = fonts, settings, changed
+        px = fonts.px
+        self.area = ScrollArea(self, fonts)
+        self.area.pack(fill="both", expand=True, padx=(px(20), px(6)))
+        body = self.area.body
+
+        self.section(body, "Клавіші")
+        grid = tk.Frame(body, bg=BG)
+        grid.pack(anchor="w")
+        self.choosers = {}
+        for row, (action, title, text) in enumerate(KEY_TEXTS):
+            chooser = ttk.Combobox(grid, values=KEYS, state="readonly", width=5, height=11, style="Dark.TCombobox",
+                                   font=fonts.get(13))
+            chooser.grid(row=row, column=0, pady=px(4))
+            chooser.bind("<<ComboboxSelected>>", lambda _, action=action: self.pick_key(action))
+            self.choosers[action] = chooser
+            label(grid, fonts, title, size=14).grid(row=row, column=1, sticky="w", padx=(px(14), px(20)))
+            label(grid, fonts, text, MUTED).grid(row=row, column=2, sticky="w")
+        self.busy = label(body, fonts, "", WARN, 13, wrap=680)
+        self.busy.pack(anchor="w")
+
+        self.choice(body, "Що для тебе важливіше", "profile",
+                    (("balanced", "Порівну"), ("dps", "Шкода"), ("defence", "Виживання")),
+                    "Визначає, який слот показати першим")
+        self.choice(body, "Скільки тримати картку", "seconds", ((8, "8 с"), (12, "12 с"), (20, "20 с")),
+                    "Картка сховається раніше, якщо відвести курсор")
+        self.choice(body, "Розмір картки", "scale", ((90, "90%"), (100, "100%"), (120, "120%"), (140, "140%")))
+        self.preview = tk.Canvas(body, bg=BG, highlightthickness=0, bd=0)
+        self.preview.pack(anchor="w", pady=(px(12), px(20)))
+        self.view = CardView(self.preview, 1)
+        self.refresh()
+
+    def section(self, parent, title):
+        px = self.fonts.px
+        label(parent, self.fonts, title, GOLD, 14, bold=True).pack(anchor="w", pady=(px(18), px(6)))
+
+    def choice(self, parent, title, name, options, text=""):
+        self.section(parent, title)
+        Choice(parent, self.fonts, options, getattr(self.settings, name),
+               lambda value: self.pick(name, value)).pack(anchor="w")
+        if text:
+            label(parent, self.fonts, text, MUTED).pack(anchor="w", pady=(self.fonts.px(5), 0))
+
+    def pick(self, name, value):
+        setattr(self.settings, name, value)
+        self.refresh()
+        self.changed()
+
+    def pick_key(self, action):
+        self.settings.set_key(action, self.choosers[action].get())
+        self.choosers[action].selection_clear()
+        self.show_busy([])
+        self.refresh()
+        self.changed()
+
+    def refresh(self):
+        for action, chooser in self.choosers.items():
+            chooser.set(self.settings.keys[action])
+        self.view.set_scale(screen_scale(self) * self.settings.scale / 100)
+        self.view.draw(SAMPLE)
+
+    def show_busy(self, keys):
+        self.busy.configure(text=f"{', '.join(keys)}: клавішу вже зайняла інша програма. Вибери іншу." if keys else "")
+
+
+class MainWindow:
+    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None):
+        self.settings, self.changed = settings, changed
+        self.fonts = Fonts(root, screen_scale(root))
+        px = self.fonts.px
+        install_styles(root, self.fonts)
+        self.win = tk.Toplevel(root)
+        self.win.withdraw()
+        self.win.title(title)
+        self.win.configure(bg=BG)
+        self.win.minsize(px(700), px(440))
+        self.win.attributes("-topmost", True)
+        self.win.protocol("WM_DELETE_WINDOW", self.win.withdraw)
+        self.win.bind("<Escape>", lambda _: self.win.withdraw())
+        self.win.bind("<MouseWheel>", self.wheel)
+
+        bar = tk.Frame(self.win, bg=PANEL, padx=px(8))
+        bar.pack(fill="x")
+        self.tabs = {}
+        for key, text in TABS:
+            holder = tk.Frame(bar, bg=PANEL)
+            holder.pack(side="left")
+            tab = tk.Label(holder, text=text, bg=PANEL, font=self.fonts.get(14), padx=px(12), pady=px(9),
+                           cursor="hand2", takefocus=1, bd=0, highlightthickness=1, highlightbackground=PANEL,
+                           highlightcolor=FG)
+            tab.pack()
+            line = tk.Frame(holder, height=max(2, px(2)), bg=PANEL)
+            line.pack(fill="x", padx=px(12))
+            for event in ("<Button-1>", "<Return>", "<space>"):
+                tab.bind(event, lambda _, key=key: self.select(key))
+            self.tabs[key] = (tab, line)
+        tk.Frame(self.win, bg=LINE, height=1).pack(fill="x")
+
+        self.hints = tk.Frame(self.win, bg=PANEL, padx=px(20), pady=px(8))
+        self.hints.pack(side="bottom", fill="x")
+        holder = tk.Frame(self.win, bg=BG)
+        holder.pack(fill="both", expand=True)
+        self.gear = GearPanel(holder, self.fonts, send, open_pob)
+        self.prices = PricePanel(holder, self.fonts)
+        self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
+        self.pages = {"gear": self.gear, "prices": self.prices, "settings": self.options}
+        self.show_hints()
+        self.select("gear")
+        self.placed = False
+
+    def settings_changed(self):
+        self.show_hints()
+        self.changed()
+
+    def show_hints(self):
+        px = self.fonts.px
+        for child in self.hints.winfo_children():
+            child.destroy()
+        label(self.hints, self.fonts, "У грі:", MUTED, 12).pack(side="left", padx=(0, px(10)))
+        for action, text in KEY_HINTS:
+            label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
+            label(self.hints, self.fonts, text, FG, 12).pack(side="left", padx=(px(5), px(16)))
+
+    def wheel(self, event):
+        # Lists of open drop-downs send their wheel events here too, with a path instead of a widget.
+        area = getattr(self.pages[self.current], "area", None)
+        if area and not isinstance(event.widget, str):
+            area.wheel(event)
+
+    def select(self, name):
+        self.current = name
+        for key, (tab, line) in self.tabs.items():
+            tab.configure(fg=FG if key == name else MUTED)
+            line.configure(bg=GOLD if key == name else PANEL)
+        for page in self.pages.values():
+            page.pack_forget()
+        self.pages[name].pack(fill="both", expand=True)
+
+    def present(self, name):
+        self.select(name)
+        if not self.placed:
+            px, screen = self.fonts.px, (self.win.winfo_screenwidth(), self.win.winfo_screenheight())
+            width, height = px(WIDTH), min(px(HEIGHT), screen[1] - px(110))
+            self.win.geometry(f"{width}x{height}+{max(0, screen[0] - width - px(40))}+{px(40)}")
+            dark_title_bar(self.win)
+            self.placed = True
+        self.win.deiconify()
+        self.win.lift()
+        if name == "prices":
+            self.prices.entry.focus_set()

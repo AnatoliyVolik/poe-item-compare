@@ -13,7 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 import overlay as O  # noqa: E402
 from gear import new_entry, reconcile  # noqa: E402
-from gear_panel import GearPanel  # noqa: E402
+from main_window import MainWindow  # noqa: E402
+from settings import Settings  # noqa: E402
 
 checks = []
 
@@ -99,9 +100,14 @@ def main():
         root = tk.Tk()
         root.withdraw()
         foreground = C.windll.user32.GetForegroundWindow()
-        panel = GearPanel(root, sent.append)
-        panel.update(engine.gear_state())
+        window = MainWindow(root, "Test", Settings(pathlib.Path(folder) / "ui.json"), sent.append)
+        panel, panel.win = window.gear, window.win
+        window.win.attributes("-topmost", False)
+        window.win.geometry("780x800-4000-4000")  # Off the screen: the player may be in the game.
+        window.placed = True
+        panel.update_state(engine.gear_state())
         panel.show_candidate(candidate)
+        window.present("gear")
         for _ in range(25):
             root.update()
             time.sleep(0.02)
@@ -120,6 +126,10 @@ def main():
             subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
         panel.equip("Ring 2")
         check("panel sends chosen slot", sent and sent[-1][0] == "equip" and sent[-1][2] == "Ring 2")
+        panel.ask_reset()
+        check("first press only asks", sent[-1][0] == "equip" and "Точно" in panel.reset_button["text"])
+        panel.ask_reset()
+        check("second press reverts all", sent[-1] == ("revert_all",) and "Точно" not in panel.reset_button["text"])
         root.destroy()
     print(f"\nfailed: {checks.count(False)}")
     return 1 if False in checks else 0

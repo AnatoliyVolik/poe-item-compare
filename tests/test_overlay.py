@@ -42,7 +42,7 @@ def main():
     card = engine.card_for(SAMPLE)
     elapsed = (time.perf_counter() - started) * 1000
     check(f"card built in {elapsed:.0f} ms", card["rows"] and elapsed < 500)
-    check("ring slots offered", {row["slot"] for row in card["rows"]} == {"Ring 1", "Ring 2"})
+    check("ring slots offered", {row["slot"] for row in card["rows"]} == {"Кільце 1", "Кільце 2"})
     check("unknown Russian base gives translation card", engine.card_for(RUSSIAN)["title"] == "Не вдалося перекласти")
     real = RUSSIAN.replace("Коралловое кольцо", "Кольцо с кораллом") + "\n--------\n+70 к максимуму здоровья\nНевідомий рядок 3"
     ru_card = engine.card_for(real)

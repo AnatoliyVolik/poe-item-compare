@@ -1,99 +1,71 @@
-"""The "Спорядження" window: pick a slot for a new item and undo gear changes."""
+"""The "Спорядження" tab: pick a slot for a new item and undo gear changes."""
 import time
 import tkinter as tk
-from tkinter import messagebox
 
-from games import slot_label
+from games import slot_group, slot_label
+from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, RARITY, TONES, WARN, Button, ScrollArea, change_color, label,
+                   short_verdict, split_name)
 
-BG, PANEL, LINE = "#15151a", "#1f1f27", "#2d2d38"
-FG, MUTED, ACCENT = "#f4f4f5", "#a1a1aa", "#fbbf24"
-GOOD, BAD = "#4ade80", "#f87171"
-VERDICTS = {"better": GOOD, "worse": BAD, "mixed": ACCENT, "same": MUTED}
-WIDTH, HEIGHT = 600, 760
-
-
-def delta_color(value):
-    return GOOD if value >= 0.5 else BAD if value <= -0.5 else MUTED
+NO_BUILD = ("Відкрий Path of Building і зайди в Import/Export Build.",
+            "Імпортуй свого персонажа: дерево, навички та предмети.",
+            "Натисни Save. Білд з'явиться тут сам.")
+SECTIONS = ("Зброя, сет 1", "Броня", "Зброя, сет 2", "Прикраси", "Зброя, сет 3", "Флакони", "Самоцвіти", "Інше")
 
 
-class GearPanel:
-    def __init__(self, root, send, open_pob=None):
-        self.send = send
-        self.state = None
-        self.candidate = None
-        self.win = tk.Toplevel(root)
-        self.win.withdraw()
-        self.win.title("Спорядження · PoE Item Compare")
-        self.win.configure(bg=BG)
-        self.win.minsize(520, 420)
-        self.win.attributes("-topmost", True)
-        self.win.protocol("WM_DELETE_WINDOW", self.win.withdraw)
+class GearPanel(tk.Frame):
+    def __init__(self, parent, fonts, send, open_pob=None):
+        super().__init__(parent, bg=BG)
+        self.fonts, self.send, self.open_pob = fonts, send, open_pob
+        self.state = self.candidate = self.reset_timer = None
+        px = fonts.px
 
-        head = tk.Frame(self.win, bg=BG, padx=16, pady=12)
+        head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
         head.pack(fill="x")
-        tk.Label(head, text="Спорядження", fg=FG, bg=BG, font=("Segoe UI", 15, "bold")).pack(side="left")
         if open_pob:
-            self.button(head, "Відкрити PoB", open_pob).pack(side="right")
-        self.summary = tk.Label(head, text="", fg=MUTED, bg=BG, font=("Segoe UI", 10, "bold"))
-        self.summary.pack(side="right", padx=(0, 12))
+            self.pob_button = Button(head, fonts, "Відкрити PoB", open_pob)
+        self.build = label(head, fonts, "", size=20, name=True)
+        self.build.pack(anchor="w")
+        self.summary = tk.Frame(head, bg=BG)
+        self.summary.pack(anchor="w", pady=(px(2), 0))
 
-        foot = tk.Frame(self.win, bg=BG, padx=16, pady=10)
+        foot = tk.Frame(self, bg=BG, padx=px(20), pady=px(10))
         foot.pack(side="bottom", fill="x")
-        self.undo_button = self.button(foot, "↩ Скасувати останню", lambda: self.send(("undo_last",)))
+        self.undo_button = Button(foot, fonts, "Скасувати останню", lambda: self.send(("undo_last",)))
         self.undo_button.pack(side="left")
-        self.reset_button = self.button(foot, "Повернути все як у PoB", self.confirm_reset)
-        self.reset_button.pack(side="left", padx=(8, 0))
-        self.message = tk.Label(foot, text="Файл PoB не змінюється", fg=MUTED, bg=BG, font=("Segoe UI", 9))
+        self.reset_button = Button(foot, fonts, "Повернути як у PoB", self.ask_reset)
+        self.reset_button.pack(side="left", padx=(px(8), 0))
+        self.message = label(foot, fonts, "", MUTED, 12, wrap=330)
         self.message.pack(side="right")
 
-        holder = tk.Frame(self.win, bg=BG)
-        holder.pack(fill="both", expand=True)
-        self.canvas = tk.Canvas(holder, bg=BG, highlightthickness=0)
-        scroll = tk.Scrollbar(holder, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.body = tk.Frame(self.canvas, bg=BG, padx=16)
-        self.body_id = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
-        self.body.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.body_id, width=e.width))
-        self.win.bind("<MouseWheel>", lambda e: self.canvas.yview_scroll(-e.delta // 120, "units"))
-        self.placed = False
+        self.area = ScrollArea(self, fonts)
+        self.area.pack(fill="both", expand=True, padx=(px(20), px(6)))
+        self.body = self.area.body
+        self.set_message("Файл PoB не змінюється")
+        self.render()
 
-    def button(self, parent, text, command, accent=False):
-        return tk.Button(
-            parent, text=text, command=command, relief="flat", bd=0, padx=10, pady=4, cursor="hand2",
-            font=("Segoe UI", 9, "bold" if accent else "normal"),
-            fg="#111114" if accent else FG, bg=GOOD if accent else LINE,
-            activeforeground="#111114" if accent else FG, activebackground="#86efac" if accent else "#3a3a47",
-            disabledforeground="#62626d",
-        )
+    def label(self, parent, text, color=FG, size=13, **options):
+        return label(parent, self.fonts, text, color, size, **options)
 
-    def text(self, parent, value, color=FG, size=10, bold=False, wrap=0):
-        return tk.Label(parent, text=value, fg=color, bg=parent["bg"], anchor="w", justify="left",
-                        font=("Segoe UI", size, "bold" if bold else "normal"), wraplength=wrap)
-
-    def present(self):
-        if not self.placed:
-            x = max(0, self.win.winfo_screenwidth() - WIDTH - 40)
-            height = min(HEIGHT, self.win.winfo_screenheight() - 120)
-            self.win.geometry(f"{WIDTH}x{height}+{x}+60")
-            self.placed = True
-        self.win.deiconify()
-        self.win.lift()
-
-    def confirm_reset(self):
-        count = len(self.state["history"]) if self.state else 0
-        if count and messagebox.askyesno("Спорядження", f"Скасувати всі зміни ({count}) і повернутися до збереженого білду PoB?",
-                                         parent=self.win):
+    def ask_reset(self):
+        """The first press asks, the second one within a few seconds reverts everything."""
+        if self.reset_timer:
+            self.calm_reset()
             self.send(("revert_all",))
+        else:
+            self.reset_button.configure(text=f"Точно скасувати всі зміни ({len(self.state['history'])})?")
+            self.reset_timer = self.after(4000, self.calm_reset)
+
+    def calm_reset(self):
+        if self.reset_timer:
+            self.after_cancel(self.reset_timer)
+        self.reset_timer = None
+        self.reset_button.configure(text="Повернути як у PoB")
 
     def show_candidate(self, candidate):
         self.candidate = candidate
         self.set_message("Вибери слот для нової речі")
         self.render()
-        self.present()
-        self.canvas.yview_moveto(0)
+        self.area.to_top()
 
     def equip(self, slot):
         raw, title = self.candidate["raw"], self.candidate.get("title")
@@ -102,74 +74,142 @@ class GearPanel:
 
     def cancel_candidate(self):
         self.candidate = None
+        self.set_message("Файл PoB не змінюється")
         self.render()
 
     def set_message(self, text, color=MUTED):
         self.message.configure(text=text, fg=color)
 
-    def update(self, state):
+    def update_state(self, state):
         self.state = state
+        self.calm_reset()
         self.render()
 
     def render(self):
-        for child in self.body.winfo_children():
-            child.destroy()
+        for parent in (self.body, self.summary):
+            for child in parent.winfo_children():
+                child.destroy()
         state = self.state
+        changed = bool(state and state["history"])
+        self.undo_button.enable(changed)
+        self.reset_button.enable(changed)
         if not state:
-            self.text(self.body, "Білд ще не завантажено", MUTED).pack(anchor="w", pady=8)
+            self.render_empty()
             return
-        dps, ehp = state["dps_pct"], state["ehp_pct"]
-        changed = bool(state["history"])
-        self.summary.configure(text=f"Проти PoB:  DPS {dps:+.1f}%   EHP {ehp:+.1f}%" if changed else "Як у PoB",
-                               fg=delta_color(dps + ehp) if changed else MUTED)
-        self.undo_button.configure(state="normal" if changed else "disabled")
-        self.reset_button.configure(state="normal" if changed else "disabled")
+        if self.open_pob:
+            self.pob_button.pack(side="right", anchor="n", before=self.build)
+        self.build.configure(text=state["build"])
+        if changed:
+            self.label(self.summary, "Разом зі змінами:", MUTED).pack(side="left")
+            for name, value in (("DPS", state["dps_pct"]), ("EHP", state["ehp_pct"])):
+                self.label(self.summary, f"{name} {value:+.1f}%", change_color(value), bold=True).pack(
+                    side="left", padx=(self.fonts.px(10), 0))
+        else:
+            self.label(self.summary, "Усе як у PoB", MUTED).pack(side="left")
         if self.candidate:
             self.render_candidate()
-        self.section("Вдягнено зараз")
-        table = tk.Frame(self.body, bg=BG)
-        table.pack(fill="x")
-        table.columnconfigure(1, weight=1)
-        for row, slot in enumerate(state["slots"]):
-            marked = bool(slot["entry_id"])
-            self.text(table, slot_label(slot["slot"]), ACCENT if marked else MUTED, 9).grid(row=row, column=0, sticky="nw", pady=2, padx=(0, 12))
-            name = slot["item"] or "порожньо"
-            self.text(table, name, FG if slot["item"] else "#62626d", 9, marked, 340).grid(row=row, column=1, sticky="w", pady=2)
-            if marked:
-                self.button(table, "↩", lambda entry=slot["entry_id"]: self.send(("undo", entry))).grid(row=row, column=2, padx=(6, 0))
-        if state["history"]:
-            self.section("Історія змін")
-            for entry in state["history"]:
-                stamp = time.strftime("%H:%M", time.localtime(entry["time"]))
-                was = entry["replaced"] or "порожньо"
-                self.text(self.body, f"{stamp}  {slot_label(entry['slot'])}: {entry['name']}  (було: {was})", MUTED, 9, wrap=540).pack(anchor="w", pady=1)
-        tk.Frame(self.body, bg=BG, height=10).pack()
+        self.render_slots(state["slots"])
+        if changed:
+            self.render_history(state["history"])
+        tk.Frame(self.body, bg=BG, height=self.fonts.px(12)).pack()
 
-    def section(self, title):
-        self.text(self.body, title, FG, 11, True).pack(anchor="w", pady=(12, 4))
+    def render_empty(self):
+        px = self.fonts.px
+        self.build.configure(text="Білду ще немає")
+        self.label(self.summary, "Порівняння запрацює, щойно програма побачить твій білд", MUTED).pack(side="left")
+        for number, text in enumerate(NO_BUILD, start=1):
+            line = tk.Frame(self.body, bg=BG)
+            line.pack(anchor="w", pady=(px(10), 0))
+            self.label(line, str(number), GOLD, 20, name=True, width=2).pack(side="left")
+            self.label(line, text, size=14).pack(side="left", padx=(px(6), 0))
+        if self.open_pob:
+            Button(self.body, self.fonts, "Відкрити PoB", self.open_pob, "main").pack(anchor="w", pady=px(18))
+
+    def section(self, parent, title):
+        px = self.fonts.px
+        self.label(parent, title, GOLD, 14, bold=True).pack(anchor="w", pady=(px(12), px(4)))
+
+    def render_slots(self, slots):
+        """Two columns; sections go in order into the shorter one."""
+        groups = {}
+        for slot in slots:
+            groups.setdefault(slot_group(slot["slot"]), []).append(slot)
+        holder = tk.Frame(self.body, bg=BG)
+        holder.pack(fill="x")
+        columns, heights = [], [0, 0]
+        for index in range(2):
+            holder.columnconfigure(index, weight=1, uniform="half")
+            column = tk.Frame(holder, bg=BG)
+            column.grid(row=0, column=index, sticky="new", padx=(0 if index == 0 else self.fonts.px(20), 0))
+            columns.append(column)
+        for title in sorted(groups, key=SECTIONS.index):
+            side = 0 if heights[0] <= heights[1] else 1
+            heights[side] += len(groups[title]) + 1
+            self.section(columns[side], title)
+            for slot in groups[title]:
+                self.render_slot(columns[side], slot)
+
+    def render_slot(self, parent, slot):
+        px, marked = self.fonts.px, bool(slot["entry_id"])
+        row = tk.Frame(parent, bg=PANEL if marked else BG, padx=px(8) if marked else 0, pady=px(4))
+        row.pack(fill="x")
+        if marked:
+            Button(row, self.fonts, "Повернути", lambda: self.send(("undo", slot["entry_id"])), "quiet",
+                   padx=px(6), pady=px(2)).pack(side="right")
+        name, base = split_name(slot["item"])
+        caption = slot_label(slot["slot"]).split(" · сет ")[0]
+        color = RARITY.get(slot.get("rarity"), FG) if name else MUTED
+        wrap = 240 if marked else 330
+        self.label(row, name or "порожньо", color, 15, name=bool(name), wrap=wrap).pack(anchor="w")
+        self.label(row, (f"{caption} · {base}" if base else caption) + (" · змінено" if marked else ""),
+                   MUTED, 12, wrap=wrap).pack(anchor="w")
+
+    def render_history(self, history):
+        self.section(self.body, "Історія змін")
+        for entry in history:
+            line = tk.Frame(self.body, bg=BG)
+            line.pack(anchor="w", pady=self.fonts.px(2))
+            self.label(line, time.strftime("%H:%M", time.localtime(entry["time"])), MUTED, 12, width=6).pack(
+                side="left", anchor="n")
+            was = entry["replaced"] or "порожнього слота"
+            self.label(line, f"{slot_label(entry['slot'])}: {entry['name']} замість {was}", wrap=600).pack(side="left")
 
     def render_candidate(self):
-        box = tk.Frame(self.body, bg=PANEL, padx=12, pady=10, highlightthickness=1, highlightbackground=ACCENT)
-        box.pack(fill="x", pady=(2, 0))
+        px, candidate = self.fonts.px, self.candidate
+        box = tk.Frame(self.body, bg=PANEL, padx=px(14), pady=px(12), highlightthickness=1, highlightbackground=GOLD)
+        box.pack(fill="x", pady=(px(2), px(6)), padx=(0, px(8)))
         top = tk.Frame(box, bg=PANEL)
         top.pack(fill="x")
-        self.text(top, f"Нова річ: {self.candidate['item']}", FG, 11, True, 430).pack(side="left")
-        self.button(top, "Скасувати", self.cancel_candidate).pack(side="right")
-        if self.candidate.get("untranslated"):
-            self.text(box, f"⚠ Не перекладено рядків: {self.candidate['untranslated']}, вони не враховані",
-                      ACCENT, 8).pack(anchor="w", pady=(4, 0))
-        grid = tk.Frame(box, bg=PANEL)
-        grid.pack(fill="x", pady=(8, 0))
-        grid.columnconfigure(0, weight=1)
-        row = 0
-        for option in self.candidate["options"]:
-            where = f"{slot_label(option['slot'])} · {option['replaces'] or 'порожній слот'}"
-            self.text(grid, where, FG, 9, wrap=250).grid(row=row, column=0, sticky="w", pady=3)
-            self.text(grid, option["label"], VERDICTS[option["verdict"]], 9, True).grid(row=row, column=1, padx=6)
-            self.text(grid, f"DPS {option['dps']:+.1f}%", delta_color(option["dps"]), 9).grid(row=row, column=2, padx=4)
-            self.text(grid, f"EHP {option['ehp']:+.1f}%", delta_color(option["ehp"]), 9).grid(row=row, column=3, padx=4)
-            self.button(grid, "Вдягнути", lambda slot=option["slot"]: self.equip(slot), True).grid(row=row, column=4, padx=(6, 0))
-            row += 1
-            for warning in option["warnings"]:
-                self.text(grid, f"⚠ {warning}", ACCENT, 8).grid(row=row, column=0, columnspan=5, sticky="w")
-                row += 1
+        Button(top, self.fonts, "Скасувати", self.cancel_candidate, "quiet").pack(side="right", anchor="n")
+        self.label(top, "Куди вдягнути?", MUTED).pack(anchor="w")
+        self.label(top, candidate["item"], RARITY.get(candidate.get("rarity"), FG), 17, name=True,
+                   wrap=540).pack(anchor="w")
+        if candidate.get("untranslated"):
+            self.label(box, f"⚠ Не перекладено рядків: {candidate['untranslated']}, вони не враховані",
+                       WARN, 12).pack(anchor="w", pady=(px(4), 0))
+        for option in candidate["options"]:
+            tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=px(8))
+            self.render_option(box, option)
+
+    def render_option(self, box, option):
+        px = self.fonts.px
+        row = tk.Frame(box, bg=PANEL)
+        row.pack(fill="x")
+        Button(row, self.fonts, "Вдягнути", lambda: self.equip(option["slot"]),
+               "main" if option.get("best") else "plain").pack(side="right")
+        numbers = tk.Frame(row, bg=PANEL)
+        numbers.pack(side="right", padx=px(16))
+        numbers.columnconfigure(1, minsize=px(66))
+        for line, (name, value) in enumerate((("DPS", option["dps"]), ("EHP", option["ehp"]))):
+            self.label(numbers, name, MUTED, 12).grid(row=line, column=0, sticky="w", padx=(0, px(8)))
+            self.label(numbers, f"{value:+.1f}%", change_color(value), 14, bold=True).grid(row=line, column=1, sticky="e")
+        text = tk.Frame(row, bg=PANEL)
+        text.pack(side="left", anchor="w")
+        title = tk.Frame(text, bg=PANEL)
+        title.pack(anchor="w")
+        self.label(title, short_verdict(option["label"]), TONES[option["verdict"]], 14, bold=True).pack(side="left")
+        self.label(title, slot_label(option["slot"]), FG, 14).pack(side="left", padx=(px(8), 0))
+        self.label(text, f"замість {option['replaces']}" if option["replaces"] else "порожній слот",
+                   MUTED, 12, wrap=380).pack(anchor="w")
+        for warning in option["warnings"]:
+            self.label(text, f"⚠ {warning}", WARN, 12, wrap=380).pack(anchor="w")

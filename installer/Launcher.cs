@@ -98,6 +98,8 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Спорядження", null, delegate { SendToOverlay("open_gear"); });
         menu.Items.Add("Ціни", null, delegate { SendToOverlay("open_prices"); });
+        menu.Items.Add("Налаштування", null, delegate { SendToOverlay("open_settings"); });
+        menu.Items.Add(new ToolStripSeparator());
         ToolStripMenuItem games = new ToolStripMenuItem("Гра");
         poe1Item.Click += delegate { SwitchGame("poe1", false); };
         poe2Item.Click += delegate { SwitchGame("poe2", false); };
@@ -107,6 +109,7 @@ sealed class Tray : ApplicationContext
         menu.Items.Add("Відкрити Path of Building", null, delegate { OpenPob(); });
         menu.Items.Add("Перезапустити оверлей", null, delegate { StartOverlay(); });
         menu.Items.Add("Журнал", null, delegate { OpenLog(); });
+        menu.Items.Add(new ToolStripSeparator());
         updateItem.Visible = false;
         updateItem.Click += delegate { OpenReleases(); };
         menu.Items.Add(updateItem);
@@ -114,6 +117,7 @@ sealed class Tray : ApplicationContext
         menu.Items.Add("Про програму", null, delegate { ShowAbout(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Вихід", null, delegate { Quit(); });
+        DarkMenu.Apply(menu);
         icon.ContextMenuStrip = menu;
         icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         icon.Text = Program.AppName;
@@ -308,8 +312,9 @@ sealed class Tray : ApplicationContext
         lastLine = line;
         if (line.StartsWith("Готово"))
         {
-            SetStatus(GameName + ": F7, F8, F9, F10");
-            Balloon(GameName + " готово. Наведи курсор на річ у грі: F8 коротко, F9 розширено, F10 вдягнути, F7 ціни.", ToolTipIcon.Info);
+            SetStatus(GameName + ": працює");
+            int hint = line.IndexOf("Наведи курсор");
+            Balloon(GameName + " готово. " + (hint < 0 ? "" : line.Substring(hint)), ToolTipIcon.Info);
         }
         else if (line.StartsWith("SWITCH_GAME "))
         {
@@ -321,13 +326,17 @@ sealed class Tray : ApplicationContext
             Balloon("Імпортуй персонажа " + GameName + " в Path of Building і натисни Save.", ToolTipIcon.Info);
             if (!openedPob) { openedPob = true; OpenPob(); }
         }
+        else if (line.StartsWith("KEYS_BUSY "))
+        {
+            Balloon("Клавішу " + line.Substring("KEYS_BUSY ".Length) + " зайняла інша програма. Вибери іншу: меню «Налаштування».", ToolTipIcon.Warning);
+        }
         else if (line == "OPEN_POB")
         {
             OpenPob();
         }
         else if (line.StartsWith("Білд оновлено"))
         {
-            SetStatus(GameName + ": F7, F8, F9, F10");
+            SetStatus(GameName + ": працює");
         }
     }
 
@@ -394,9 +403,9 @@ sealed class Tray : ApplicationContext
             "Програма сама перемикається на гру, вікно якої активне.\n" +
             "Гра може бути англійською або російською. Російський текст перекладається словниками " +
             "Awakened PoE Trade та Exiled Exchange 2 (ліцензія MIT).\n\n" +
-            "F8: коротка картка\nF9: розширена картка\nF10: додати вдягнуту річ у панель «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\n\n" +
+            "Клавіші, якщо їх не змінено в налаштуваннях:\nF8: коротка картка\nF9: детальна картка\nF10: додати вдягнуту річ у «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\n\n" +
             "Клавіші діють лише в активному вікні гри. Одне натискання: один Ctrl+C і одне читання буфера. " +
-            "F7 ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
+            "Клавіша цін ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
             "Лог Client.txt читається лише для нагадування про застарілі дані.\n\n" +
             "Версія " + AppInfo.Version + ". При запуску програма один раз питає api.github.com, чи є новіша версія; " +
             "оновлень сама не ставить. Ціни з poe.ninja оновлюються через сховище програми на GitHub.\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer,
@@ -409,6 +418,51 @@ sealed class Tray : ApplicationContext
         icon.Visible = false;
         icon.Dispose();
         ExitThread();
+    }
+}
+
+// The tray menu in the colours of the main window.
+sealed class DarkMenu : ProfessionalColorTable
+{
+    static readonly Color Back = Color.FromArgb(26, 23, 20), Hover = Color.FromArgb(61, 53, 43), Line = Color.FromArgb(61, 53, 43);
+    static readonly Color Text = Color.FromArgb(236, 228, 214), Muted = Color.FromArgb(168, 156, 138);
+
+    public override Color ToolStripDropDownBackground { get { return Back; } }
+    public override Color ImageMarginGradientBegin { get { return Back; } }
+    public override Color ImageMarginGradientMiddle { get { return Back; } }
+    public override Color ImageMarginGradientEnd { get { return Back; } }
+    public override Color MenuBorder { get { return Line; } }
+    public override Color MenuItemBorder { get { return Hover; } }
+    public override Color MenuItemSelected { get { return Hover; } }
+    public override Color SeparatorDark { get { return Line; } }
+    public override Color SeparatorLight { get { return Back; } }
+    public override Color CheckBackground { get { return Color.FromArgb(211, 174, 98); } }
+    public override Color CheckSelectedBackground { get { return Color.FromArgb(230, 196, 125); } }
+    public override Color CheckPressedBackground { get { return Color.FromArgb(230, 196, 125); } }
+    public override Color ButtonSelectedBorder { get { return Line; } }
+
+    sealed class Renderer : ToolStripProfessionalRenderer
+    {
+        public Renderer() : base(new DarkMenu()) { RoundedEdges = false; }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Text : Muted;
+            if (e.Item.Enabled) { base.OnRenderItemText(e); return; }
+            // The base class always draws disabled text in system grey.
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, Muted, e.TextFormat);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Text;
+            base.OnRenderArrow(e);
+        }
+    }
+
+    public static void Apply(ContextMenuStrip menu)
+    {
+        menu.Renderer = new Renderer();
     }
 }
 
