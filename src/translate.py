@@ -85,6 +85,21 @@ def _fill(template, values):
     return text.replace("++", "+").replace("+-", "-")
 
 
+def line_key(template):
+    """Dictionary key of a line: every number becomes "#", also fixed ones as in "per 100 maximum Mana"."""
+    return NUMBER.sub("#", template.replace("+#", "#"))
+
+
+def rolled(template, values):
+    """The values at the template's "#" places, or None if its fixed numbers differ."""
+    places = re.findall(r"#|" + NUMBER.pattern, template.replace("+#", "#"))
+    if len(places) != len(values):
+        return None
+    if any(place != "#" and float(place.replace(",", ".")) != float(value) for place, value in zip(places, values)):
+        return None
+    return [value for place, value in zip(places, values) if place == "#"]
+
+
 def _negated(ref, values):
     for word, opposite in OPPOSITES:
         if re.search(rf"\b{word}\b", ref):
@@ -126,7 +141,7 @@ class Translator:
             elif record.get("namespace") == "UNIQUE":
                 self.uniques.setdefault(record["name"], record["refName"])
         self.base_names = sorted(self.bases, key=len, reverse=True)
-        self.templates, self.fixed = {}, {}
+        self.templates, self.fixed, self.mixed = {}, {}, {}
         for entry in _records(folder / "stats.ndjson"):
             # Local and global versions of one stat share a line and list both under "stats".
             for record in entry.get("stats") or [entry]:
@@ -142,14 +157,20 @@ class Translator:
         self._granted = []
 
     def _add_stat(self, record):
+        # "Inverted" records pair a Russian line with the opposite English one: "увеличение" with "reduced".
+        inverted = bool((record.get("trade") or {}).get("inverted"))
         if "ref" in record:
             for matcher in record.get("matchers", []):
                 text = matcher["string"].strip()
                 if "value" in matcher:
                     if "#" not in text:
-                        self.fixed.setdefault(text, (record["ref"], str(matcher["value"])))
+                        value = -matcher["value"] if inverted else matcher["value"]
+                        self.fixed.setdefault(text, (record["ref"], str(value)))
                 else:
-                    self.templates.setdefault(text, (record["ref"], bool(matcher.get("negate"))))
+                    if NUMBER.search(text):
+                        self.mixed.setdefault(line_key(text), []).append(
+                            (text, record["ref"], bool(matcher.get("negate")) != inverted))
+                    self.templates.setdefault(text, (record["ref"], bool(matcher.get("negate")) != inverted))
 
     def base_in(self, line):
         """The English base type for a Russian base name, or one found inside a magic item name."""
@@ -171,7 +192,13 @@ class Translator:
         skeleton = NUMBER.sub("#", line)
         found = self.templates.get(skeleton)
         if not found:
-            return None
+            for template, ref, negate in self.mixed.get(skeleton, []):
+                kept = rolled(template, values)
+                if kept is not None:
+                    found, values = (ref, negate), kept
+                    break
+            else:
+                return None
         ref, negate = found
         if negate:
             ref, values = _negated(ref, [value.lstrip("+") for value in values])

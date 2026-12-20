@@ -98,6 +98,7 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Спорядження", null, delegate { SendToOverlay("open_gear"); });
         menu.Items.Add("Ціни", null, delegate { SendToOverlay("open_prices"); });
+        menu.Items.Add("Оцінка речі", null, delegate { SendToOverlay("open_trade"); });
         menu.Items.Add("Налаштування", null, delegate { SendToOverlay("open_settings"); });
         menu.Items.Add(new ToolStripSeparator());
         ToolStripMenuItem games = new ToolStripMenuItem("Гра");
@@ -403,7 +404,7 @@ sealed class Tray : ApplicationContext
             "Програма сама перемикається на гру, вікно якої активне.\n" +
             "Гра може бути англійською або російською. Російський текст перекладається словниками " +
             "Awakened PoE Trade та Exiled Exchange 2 (ліцензія MIT).\n\n" +
-            "Клавіші, якщо їх не змінено в налаштуваннях:\nF8: коротка картка\nF9: детальна картка\nF10: додати вдягнуту річ у «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\n\n" +
+            "Клавіші, якщо їх не змінено в налаштуваннях:\nF8: коротка картка\nF9: детальна картка\nF10: додати вдягнуту річ у «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\nF6: ціна речі або пошук схожих на торговому сайті у твоєму браузері\n\n" +
             "Клавіші діють лише в активному вікні гри. Одне натискання: один Ctrl+C і одне читання буфера. " +
             "Клавіша цін ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
             "Лог Client.txt читається лише для нагадування про застарілі дані.\n\n" +

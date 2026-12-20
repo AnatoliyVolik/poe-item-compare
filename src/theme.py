@@ -144,6 +144,25 @@ class Button(tk.Label):
                        takefocus=int(self.enabled))
 
 
+class Check(Button):
+    """A square check box."""
+
+    def __init__(self, parent, fonts, on, command):
+        super().__init__(parent, fonts, "", self.flip, width=2, padx=fonts.px(2), pady=fonts.px(1))
+        self.on, self.changed = on, command
+        self.draw()
+
+    def draw(self):
+        self.back, self.ink, self.over = (GOLD, INK, GOLD_HOVER) if self.on else (RAISED, FG, LINE)
+        self.configure(text="✓" if self.on else "", bg=self.back, fg=self.ink,
+                       highlightbackground=GOLD if self.on else FAINT)
+
+    def flip(self):
+        self.on = not self.on
+        self.draw()
+        self.changed(self.on)
+
+
 class Choice(tk.Frame):
     """A row of options with one selected."""
 

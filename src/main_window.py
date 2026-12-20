@@ -6,16 +6,19 @@ from card_view import CardView
 from gear_panel import GearPanel
 from price_panel import PricePanel
 from settings import KEYS
+from trade_panel import TradePanel
 from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
                    label, screen_scale)
 
 WIDTH, HEIGHT = 780, 800
-TABS = (("gear", "Спорядження"), ("prices", "Ціни"), ("settings", "Налаштування"))
-KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"))
+TABS = (("gear", "Спорядження"), ("prices", "Ціни"), ("trade", "Оцінка"), ("settings", "Налаштування"))
+KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
+             ("trade", "оцінити річ"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Коротка картка: краще чи гірше"),
              ("details", "Показати детально", "Усі показники, що зміняться"),
              ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
-             ("prices", "Ціни на екрані", "Підписує нагороди й виділяє найдорожчу"))
+             ("prices", "Ціни на екрані", "Підписує нагороди й виділяє найдорожчу"),
+             ("trade", "Оцінити річ", "Ціна предмета або пошук схожих на торговому сайті"))
 SAMPLE = {
     "title": "Печать бури, Кольцо с сапфиром", "rarity": "RARE", "tone": "better",
     "note": "Так виглядатиме картка в грі",
@@ -131,8 +134,9 @@ class MainWindow:
         holder.pack(fill="both", expand=True)
         self.gear = GearPanel(holder, self.fonts, send, open_pob)
         self.prices = PricePanel(holder, self.fonts)
+        self.trade = TradePanel(holder, self.fonts)
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
-        self.pages = {"gear": self.gear, "prices": self.prices, "settings": self.options}
+        self.pages = {"gear": self.gear, "prices": self.prices, "trade": self.trade, "settings": self.options}
         self.show_hints()
         self.select("gear")
         self.placed = False
@@ -146,6 +150,7 @@ class MainWindow:
         for child in self.hints.winfo_children():
             child.destroy()
         label(self.hints, self.fonts, "У грі:", MUTED, 12).pack(side="left", padx=(0, px(10)))
+        self.trade.set_key(self.settings.keys["trade"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
             label(self.hints, self.fonts, text, FG, 12).pack(side="left", padx=(px(5), px(16)))

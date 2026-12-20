@@ -28,7 +28,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         path = pathlib.Path(folder) / "ui.json"
         settings = Settings(path)
-        check("default keys", settings.codes() == [0x77, 0x78, 0x79, 0x76])
+        check("default keys", settings.codes() == [0x77, 0x78, 0x79, 0x76, 0x75])
         settings.set_key("compare", "F7")
         check("used key is swapped", settings.keys["compare"] == "F7" and settings.keys["prices"] == "F8")
         settings.scale = 120
@@ -39,7 +39,10 @@ def main():
             path.write_text(broken, encoding="utf-8")
             loaded = Settings(path)
             check(f"broken file gives defaults: {broken[:24]!r}", loaded.scale == 100 and loaded.keys["compare"] == "F8"
-                  and len(set(loaded.keys.values())) == 4)
+                  and len(set(loaded.keys.values())) == 5)
+        path.write_text(json.dumps({"keys": {"compare": "F6", "details": "F9", "equip": "F10", "prices": "F7"}}), encoding="utf-8")
+        check("keys of an older version are kept", Settings(path).keys["compare"] == "F6"
+              and Settings(path).keys["trade"] not in ("F6", "F9", "F10", "F7"))
         path.unlink()
 
         check("slot names", (slot_label("Weapon 1 Swap"), slot_label("Ring 2"), slot_label("Jewel 28475"), slot_label("Odd"))
@@ -65,7 +68,7 @@ def main():
         window.win.geometry("780x800-4000-4000")
         window.placed = True
         dark_title_bar(window.win)
-        for name in ("settings", "prices", "gear"):
+        for name in ("settings", "prices", "trade", "gear"):
             window.present(name)
             root.update()
             shown = [key for key, page in window.pages.items() if page.winfo_ismapped()]

@@ -6,8 +6,8 @@ import pathlib
 from games import ROOT
 
 KEYS = [f"F{n}" for n in range(2, 13)]
-ACTIONS = ("compare", "details", "equip", "prices")  # Same order as the hotkey numbers in the overlay.
-DEFAULTS = {"keys": {"compare": "F8", "details": "F9", "equip": "F10", "prices": "F7"},
+ACTIONS = ("compare", "details", "equip", "prices", "trade")  # Same order as the hotkey numbers in the overlay.
+DEFAULTS = {"keys": {"compare": "F8", "details": "F9", "equip": "F10", "prices": "F7", "trade": "F6"},
             "profile": "balanced", "scale": 100, "seconds": 12}
 ALLOWED = {"profile": ("balanced", "dps", "defence"), "scale": (90, 100, 120, 140), "seconds": (8, 12, 20)}
 
@@ -21,6 +21,12 @@ class Settings:
             saved = {}
         saved = saved if isinstance(saved, dict) else {}
         keys = saved.get("keys")
+        if isinstance(keys, dict):
+            # Files from older versions lack newer actions; those get a key nobody uses yet.
+            for action in ACTIONS:
+                if action not in keys:
+                    free = [DEFAULTS["keys"][action], *KEYS]
+                    keys = {**keys, action: next(key for key in free if key not in keys.values())}
         good = (isinstance(keys, dict) and set(keys) == set(ACTIONS) and all(key in KEYS for key in keys.values())
                 and len(set(keys.values())) == len(ACTIONS))
         self.keys = dict(keys if good else DEFAULTS["keys"])

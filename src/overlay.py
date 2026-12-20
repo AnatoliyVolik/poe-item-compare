@@ -27,6 +27,7 @@ from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
+from trade import parse_item  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
 from settings import ACTIONS, KEYS, Settings  # noqa: E402
 from theme import BG, WARN, age_text, screen_scale, short_verdict  # noqa: E402
@@ -537,6 +538,18 @@ def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     return price_card(store.book, entries, hovered), entries, box
 
 
+def price_check(store, text, game):
+    """One key press: (card, None) for currency and problems, (None, details for the window) for gear."""
+    item = parse_item(text, game)
+    entry = store.book.for_item_text(text) if store.book else None
+    if entry and (not item or not (item["category"] or item["name"])):
+        return price_card(store.book, [], entry), None
+    if not item:
+        return message_card("Предмет не знайдено", "Наведи курсор на річ і натисни клавішу ще раз.", "same"), None
+    price = store.book.price_label(entry) if entry and item["name"] else None
+    return None, (item, store.book.league if store.book else None, price, source_note(store.book) if price else "")
+
+
 def unregister_keys(hotkeys):
     for index in range(1, len(hotkeys) + 1):
         user32.UnregisterHotKey(None, index)
@@ -606,6 +619,14 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         time.sleep(0.08)  # Our own card must not be read back from the screen.
                         events.put(("prices", (*scan_prices(store, reader), x, y)))
                         continue
+                    if message.wParam == 5:
+                        try:
+                            card, found = price_check(store, copy_hovered_item(), game)
+                        except Exception as error:  # A single bad item must not stop the overlay.
+                            print(f"price check error: {error}", flush=True)
+                            card, found = message_card("Помилка оцінки", "Цей предмет не вдалося прочитати.", "worse"), None
+                        events.put(("trade", found) if found else ("card", (card, x, y)))
+                        continue
                     if engine.path is None:
                         card = message_card("Немає білду", "Імпортуй персонажа в Path of Building і натисни Save.")
                     elif message.wParam == 3:
@@ -634,7 +655,7 @@ def read_launcher_commands(events):
     """The tray app asks for the gear window through standard input."""
     try:
         for line in sys.stdin:
-            if line.strip() in ("open_gear", "open_prices", "open_settings"):
+            if line.strip() in ("open_gear", "open_prices", "open_trade", "open_settings"):
                 events.put(("open", line.strip()[len("open_"):]))
     except (OSError, ValueError):
         pass
@@ -722,6 +743,7 @@ def main():
     parser.add_argument("--extended-hotkey", choices=KEYS)
     parser.add_argument("--equip-hotkey", choices=KEYS)
     parser.add_argument("--price-hotkey", choices=KEYS)
+    parser.add_argument("--trade-hotkey", choices=KEYS)
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--game", default="poe1", choices=GAMES)
     parser.add_argument("--no-log", action="store_true", help="do not read the game's Client.txt")
@@ -729,7 +751,8 @@ def main():
     args = parser.parse_args()
     parent = kernel32.OpenProcess(SYNCHRONIZE, False, args.parent_pid) if args.parent_pid else None
     settings = Settings()
-    for action, key in zip(ACTIONS, (args.hotkey, args.extended_hotkey, args.equip_hotkey, args.price_hotkey)):
+    for action, key in zip(ACTIONS, (args.hotkey, args.extended_hotkey, args.equip_hotkey, args.price_hotkey,
+                                     args.trade_hotkey)):
         if key:
             settings.set_key(action, key)
     if args.profile:
@@ -793,7 +816,7 @@ def main():
                 elif kind == "ready":
                     print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {settings.keys['compare']} коротко, "
                           f"{settings.keys['details']} детально, {settings.keys['equip']} вдягнути, "
-                          f"{settings.keys['prices']} ціни.", flush=True)
+                          f"{settings.keys['prices']} ціни, {settings.keys['trade']} оцінити річ.", flush=True)
                 elif kind == "gear_state":
                     panel.update_state(value)
                     panel.set_message("Файл PoB не змінюється")
@@ -803,6 +826,10 @@ def main():
                     window.present("gear")
                 elif kind == "gear_message":
                     panel.set_message(value, WARN)
+                elif kind == "trade":
+                    overlay.hide()
+                    window.trade.show_item(*value)
+                    window.present("trade")
                 elif kind == "open":
                     window.present(value)
                 elif kind == "keys_busy":
