@@ -21,9 +21,11 @@ from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 from game_log import GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
+from farm import FarmLog  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
 from card_view import CardView  # noqa: E402
-from main_window import MainWindow  # noqa: E402
+from main_window import TABS, MainWindow  # noqa: E402
+from notes import Notes, NoteWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, source_note  # noqa: E402
@@ -566,6 +568,8 @@ def price_card(book, entries, hovered=None):
         count = hovered["count"]
         each = f" ({count} × {book.format(hovered['value'])})" if count > 1 else ""
         single = {"title": hovered["title"], "price": book.price_label(hovered) + each}
+        if hovered.get("trend"):
+            note = f"За 7 днів: {hovered['trend'][0]:+.0f}%. {note}"
     return {"prices": rows, "hovered": single, "note": note, "tone": "same",
             "title": "На екрані, від найдорожчого" if len(rows) > 1 else "На екрані"}
 
@@ -642,6 +646,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
             if active != registered:
                 registered = active
                 if active:
+                    events.put(("active", foreground_area()))
                     failed = [index for index, key in enumerate(hotkeys)
                               if not user32.RegisterHotKey(None, index + 1, MOD_NOREPEAT, key)]
                     if failed != busy:
@@ -679,6 +684,20 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                             card, found = message_card("Помилка оцінки", "Цей предмет не вдалося прочитати.", "worse"), None
                         events.put(("trade", found) if found else ("card", (card, x, y)))
                         continue
+                    if message.wParam == 7:
+                        text = copy_hovered_item()
+                        entry = store.book.for_item_text(text) if store.book else None
+                        if entry:
+                            events.put(("farm", (entry, x, y)))
+                        elif classify_item_text(text) == "empty":
+                            events.put(("card", (status_card("empty"), x, y)))
+                        else:
+                            events.put(("card", (message_card("Ціни цього предмета немає",
+                                                              "Додай його вручну у вкладці «Фарм»."), x, y)))
+                        continue
+                    if message.wParam == 8:
+                        events.put(("notes", foreground_area()))
+                        continue
                     if engine.path is None:
                         card = message_card("Немає білду", "Імпортуй персонажа в Path of Building і натисни Save.")
                     elif message.wParam == 3:
@@ -713,7 +732,7 @@ def read_launcher_commands(events):
     """The tray app asks for the gear window through standard input."""
     try:
         for line in sys.stdin:
-            if line.strip() in ("open_gear", "open_prices", "open_trade", "open_settings"):
+            if line.startswith("open_") and line.strip()[len("open_"):] in dict(TABS):
                 events.put(("open", line.strip()[len("open_"):]))
     except (OSError, ValueError):
         pass
@@ -839,12 +858,15 @@ def main():
         commands.put(("settings", settings.codes(), settings.profile))
 
     map_rules = MapRules(game.user_dir / "maps.json")
+    notes, farm = Notes(game.user_dir / "notes.json"), FarmLog(game.user_dir / "farm.json")
+    note = NoteWindow(overlay.root, overlay.click_through, screen_scale(overlay.root))
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
-                        settings_changed, args.game, map_rules)
+                        settings_changed, args.game, map_rules, notes, farm, lambda: note.refresh(notes))
     panel = window.gear
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
     window.upgrades.set_league(store.book and store.book.league)
+    window.farm.set_book(store.book)
 
     def keep_prices():
         while not stop.is_set():
@@ -873,6 +895,18 @@ def main():
                     overlay.show(*value)
                 elif kind == "hide":
                     overlay.hide()
+                    note.suspend()
+                elif kind == "active":
+                    note.refresh(notes, value)
+                elif kind == "notes":
+                    note.toggle(notes, value)
+                elif kind == "farm":
+                    entry, x, y = value
+                    text = window.farm.add(entry)
+                    count = f" ×{entry['count']}" if entry["count"] > 1 else ""
+                    overlay.show({"prices": [], "note": text, "tone": "better", "title": "",
+                                  "hovered": {"title": f"+ {entry['title']}{count}",
+                                              "price": store.book.price_label(entry)}}, x, y)
                 elif kind == "ready":
                     print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {settings.keys['compare']} коротко, "
                           f"{settings.keys['details']} детально, {settings.keys['equip']} вдягнути, "
@@ -902,10 +936,12 @@ def main():
                         print(f"KEYS_BUSY {', '.join(names)}", flush=True)
                 elif kind == "prices":
                     card, entries, area, x, y = value
+                    note.refresh(notes)
                     overlay.show_prices(card, entries, area, x, y, store.book.price_label if store.book else str)
                 elif kind == "prices_loaded":
                     window.prices.set_book(store.book, store.error)
                     window.upgrades.set_league(store.book and store.book.league)
+                    window.farm.set_book(store.book)
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":
@@ -930,6 +966,7 @@ def main():
     except KeyboardInterrupt:
         pass
     stop.set()
+    farm.pause()
     thread.join(timeout=1)
 
 

@@ -4,9 +4,12 @@ from tkinter import ttk
 
 from card_view import CardView
 from games import GAMES
+from farm import FarmLog
+from farm_panel import FarmPanel
 from gear_panel import GearPanel
 from map_panel import MapPanel
 from maps import MapRules
+from notes import Notes, NotesPanel
 from price_panel import PricePanel
 from settings import KEYS
 from trade_panel import TradePanel
@@ -16,7 +19,7 @@ from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, Scroll
 
 WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
-        ("settings", "Налаштування"))
+        ("farm", "Фарм"), ("notes", "Нотатки"),        ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
              ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
@@ -104,7 +107,7 @@ class SettingsPanel(tk.Frame):
 
 
 class MainWindow:
-    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None):
+    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -145,8 +148,10 @@ class MainWindow:
         self.prices = PricePanel(holder, self.fonts)
         self.trade = TradePanel(holder, self.fonts)
         self.maps = MapPanel(holder, self.fonts, map_rules or MapRules(GAMES[game].user_dir / "maps.json"))
+        self.farm = FarmPanel(holder, self.fonts, farm or FarmLog(GAMES[game].user_dir / "farm.json"), game)
+        self.notes = NotesPanel(holder, self.fonts, notes or Notes(GAMES[game].user_dir / "notes.json"), note_changed)
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
-        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps,
+        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps, "farm": self.farm, "notes": self.notes,
                       "settings": self.options}
         self.show_hints()
         self.select("gear")
@@ -163,6 +168,8 @@ class MainWindow:
         label(self.hints, self.fonts, "У грі:", MUTED, 12).pack(side="left", padx=(0, px(10)))
         self.trade.set_key(self.settings.keys["trade"])
         self.maps.set_key(self.settings.keys["compare"])
+        self.farm.set_key(self.settings.keys["farm"])
+        self.notes.set_key(self.settings.keys["notes"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
             label(self.hints, self.fonts, text, FG, 12).pack(side="left", padx=(px(5), px(16)))
@@ -170,7 +177,7 @@ class MainWindow:
     def wheel(self, event):
         # Lists of open drop-downs send their wheel events here too, with a path instead of a widget.
         area = getattr(self.pages[self.current], "area", None)
-        if area and not isinstance(event.widget, str):
+        if area and not isinstance(event.widget, (str, tk.Text)):
             area.wheel(event)
 
     def select(self, name):

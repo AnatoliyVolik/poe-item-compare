@@ -2,8 +2,9 @@
 import tkinter as tk
 from tkinter import ttk
 
-from prices import STALE_SECONDS, category_label, fold
+from prices import STALE_SECONDS, category_label, fold, trend_of
 from theme import BG, FG, GOLD, INK, LINE, MUTED, RAISED, TEXT_FONT, WARN, age_text, label
+from trend_chart import TrendChart
 
 KEY = "#010203"  # drawn as see-through
 ALL = "Усі категорії"
@@ -99,12 +100,13 @@ class PricePanel(tk.Frame):
         self.note = label(self, fonts, "", MUTED, 12, wrap=700)
         self.note.pack(side="bottom", anchor="w", padx=px(20), pady=px(10))
 
-        holder = tk.Frame(self, bg=BG)
+        holder = self.holder = tk.Frame(self, bg=BG)
         holder.pack(fill="both", expand=True, padx=(px(20), px(6)))
-        self.table = ttk.Treeview(holder, columns=("english", "category", "price"), style="Dark.Treeview",
+        self.table = ttk.Treeview(holder, columns=("english", "category", "trend", "price"), style="Dark.Treeview",
                                   selectmode="browse", height=5)
         for column, text, width, anchor in (("#0", "Назва", 240, "w"), ("english", "Англійською", 200, "w"),
-                                            ("category", "Категорія", 140, "w"), ("price", "Ціна", 110, "e")):
+                                            ("category", "Категорія", 140, "w"),
+                                            ("trend", "7 днів", 80, "e"), ("price", "Ціна", 110, "e")):
             self.table.heading(column, text=text, anchor=anchor)
             self.table.column(column, width=px(width), minwidth=px(70), anchor=anchor,
                               stretch=column in ("#0", "english"))
@@ -115,6 +117,8 @@ class PricePanel(tk.Frame):
         self.empty = label(holder, fonts, "Нічого не знайдено", MUTED, 14)
         self.query.trace_add("write", lambda *_: self.fill())
         self.chooser.bind("<<ComboboxSelected>>", lambda _: (self.chooser.selection_clear(), self.fill()))
+        self.chart = TrendChart(self, fonts)
+        self.table.bind("<<TreeviewSelect>>", lambda _: self.show_trend())
         self.set_book(None, None)
 
     def set_book(self, book, error):
@@ -127,6 +131,13 @@ class PricePanel(tk.Frame):
         else:
             self.note.configure(text="Ціни ще не завантажено" + (f": {error}" if error else "..."), fg=WARN)
         self.fill()
+
+    def show_trend(self):
+        chosen = self.table.selection()
+        item = self.listed.get(chosen[0]) if chosen else None
+        if item:
+            self.chart.show(item, self.book)
+            self.chart.pack(side="bottom", fill="x", padx=self.chart.fonts.px(20), before=self.holder)
 
     def rows(self):
         words, category = fold(self.query.get()).split(), self.category.get()
@@ -142,13 +153,17 @@ class PricePanel(tk.Frame):
             self.hint.place(in_=self.entry, x=2, rely=0.5, anchor="w")
         top = self.table.yview()[0]
         self.table.delete(*self.table.get_children())
+        self.chart.pack_forget()
+        self.listed = {}
         rows = self.rows() if self.book else []
         for item in rows:
             entry = {"total": item["value"], "value": item["value"], "max": item.get("max", item["value"]),
                      "thin": item["thin"], "unsure": False}
-            self.table.insert("", "end", text=item["ru"] or item["name"],
+            row = self.table.insert("", "end", text=item["ru"] or item["name"],
                               values=(item["name"] if item["ru"] else "", category_label(item["category"]),
+                                      f"{trend_of(item)[0]:+.0f}%" if trend_of(item) else "",
                                       self.book.price_label(entry)))
+            self.listed[row] = item
         shown = (self.query.get(), self.category.get())
         if shown == getattr(self, "shown", None):
             self.table.yview_moveto(top)  # Fresh prices must not throw the list back to the start.

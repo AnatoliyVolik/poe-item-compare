@@ -2,7 +2,7 @@
 import tkinter as tk
 import webbrowser
 
-from theme import (BG, FG, GOLD, INK, LINE, MUTED, PANEL, RAISED, RARITY, WARN, Button, Check, ScrollArea, label,
+from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, RARITY, WARN, Button, Check, ScrollArea, field, label,
                    split_name)
 from trade import default_matches, search_url
 
@@ -114,9 +114,7 @@ class TradePanel(tk.Frame):
 
     def number(self, parent, row):
         value = tk.StringVar(self, value=f"{row['limit'][1]:g}")
-        entry = tk.Entry(parent, textvariable=value, width=7, justify="right", bg=RAISED, fg=FG, relief="flat", bd=0,
-                         insertbackground=FG, selectbackground=GOLD, selectforeground=INK, font=self.fonts.get(13),
-                         highlightthickness=1, highlightbackground=LINE, highlightcolor=GOLD)
+        entry = field(parent, self.fonts, value, 7, justify="right")
         entry.variable = value
 
         def changed(*_):

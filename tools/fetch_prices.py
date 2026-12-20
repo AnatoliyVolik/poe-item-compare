@@ -40,13 +40,21 @@ def get(path, **query):
     return data
 
 
+def with_trend(entry, line):
+    """Adds price changes of the last days, in percent against the first one, when poe.ninja has them."""
+    points = (line.get("sparkline") or line.get("sparkLine") or {}).get("data") or []
+    if len(points) > 1:
+        entry["trend"] = [None if point is None else round(point, 1) for point in points]
+    return entry
+
+
 def exchange_items(data, category):
     names = {item["id"]: item["name"] for item in data.get("items") or []}
     names.update({item["id"]: item["name"] for item in data["core"]["items"] if item["id"] not in names})
     for line in data.get("lines") or []:
         if line["id"] in names and line.get("primaryValue"):
-            yield {"name": names[line["id"]], "value": line["primaryValue"], "category": category,
-                   "volume": round(line.get("volumePrimaryValue") or 0, 2)}
+            yield with_trend({"name": names[line["id"]], "value": line["primaryValue"], "category": category,
+                              "volume": round(line.get("volumePrimaryValue") or 0, 2)}, line)
 
 
 def stash_items(game, data, category, to_primary):
@@ -55,13 +63,13 @@ def stash_items(game, data, category, to_primary):
     for line in data.get("lines") or []:
         value = line.get("primaryValue") if game == "poe2" else (line.get("chaosValue") or 0) * to_primary
         if value and not line.get("links"):
-            found.setdefault(line["name"], []).append((value, line.get("listingCount") or 0))
+            found.setdefault(line["name"], []).append((value, line.get("listingCount") or 0, line))
     for name, values in found.items():
-        prices = sorted(value for value, _ in values)
-        entry = {"name": name, "value": prices[0], "category": category, "listings": sum(n for _, n in values)}
+        prices = sorted(value for value, _, _ in values)
+        entry = {"name": name, "value": prices[0], "category": category, "listings": sum(n for _, n, _ in values)}
         if prices[-1] > prices[0]:
             entry["max"] = prices[-1]
-        yield entry
+        yield with_trend(entry, min(values, key=lambda found: found[0])[2])
 
 
 def collect(game):

@@ -111,6 +111,12 @@ def label(parent, fonts, text="", color=FG, size=13, bold=False, name=False, wra
                     font=fonts.get(size, bold, name), wraplength=fonts.px(wrap), **options)
 
 
+def field(parent, fonts, variable, width, **options):
+    return tk.Entry(parent, textvariable=variable, width=width, bg=RAISED, fg=FG, relief="flat", bd=0,
+                    insertbackground=FG, selectbackground=GOLD, selectforeground=INK, font=fonts.get(13),
+                    highlightthickness=1, highlightbackground=LINE, highlightcolor=GOLD, **options)
+
+
 class Button(tk.Label):
     """Flat button with hover, keyboard focus and a disabled state."""
 

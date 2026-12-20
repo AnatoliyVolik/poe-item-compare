@@ -53,6 +53,17 @@ def category_label(category):
     return CATEGORIES.get(category) or ("Унікальні" if category.startswith("Unique") else category)
 
 
+def trend_of(item):
+    """(change in percent, prices of the last days up to now), or None without enough data."""
+    points = [point for point in item.get("trend") or [] if isinstance(point, (int, float)) and point > -100]
+    if len(points) < 3:
+        return None
+    if points[0]:
+        points.insert(0, 0)  # poe.ninja counts from the day before its first point.
+    scale = item["value"] / (1 + points[-1] / 100)
+    return points[-1], [scale * (1 + point / 100) for point in points]
+
+
 def _short(number):
     return f"{number:.0f}" if number >= 100 else f"{number:.3g}"
 
@@ -123,7 +134,7 @@ class PriceBook:
             title = LEVEL.sub("", title)
         return {"title": title, "name": low["name"], "category": low["category"], "count": count,
                 "value": low["value"], "max": high, "total": low["value"] * count,
-                "thin": low["thin"], "unsure": unsure}
+                "thin": low["thin"], "unsure": unsure, "trend": trend_of(low)}
 
     def price_label(self, entry):
         text = self.format(entry["total"])

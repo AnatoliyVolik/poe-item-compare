@@ -4,8 +4,8 @@ import webbrowser
 
 from games import slot_label
 from i18n import t
-from theme import (BG, FG, GOLD, INK, LINE, MUTED, PANEL, RAISED, RARITY, WARN, Button, Choice, ScrollArea,
-                   change_color, label, split_name)
+from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, RARITY, WARN, Button, Choice, ScrollArea, change_color, field,
+                   label, split_name)
 from trade import site_url
 from upgrades import upgrade_query
 
@@ -32,10 +32,7 @@ class UpgradePanel(tk.Frame):
         money.pack(fill="x", pady=(0, px(6)))
         label(money, fonts, t("Бюджет на одну річ")).pack(side="left")
         self.budget = tk.StringVar(self)
-        tk.Entry(money, textvariable=self.budget, width=7, justify="right", bg=RAISED, fg=FG, relief="flat", bd=0,
-                 insertbackground=FG, selectbackground=GOLD, selectforeground=INK, font=fonts.get(13),
-                 highlightthickness=1, highlightbackground=LINE, highlightcolor=GOLD).pack(
-            side="left", padx=px(10), ipady=px(4))
+        field(money, fonts, self.budget, 7, justify="right").pack(side="left", padx=px(10), ipady=px(4))
         Choice(money, fonts, CURRENCIES[game], "divine", self.pick_currency).pack(side="left")
         label(money, fonts, t("порожньо: без обмеження"), MUTED, 12).pack(side="left", padx=px(10))
 
