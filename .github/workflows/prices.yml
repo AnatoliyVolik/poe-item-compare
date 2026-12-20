@@ -1,9 +1,10 @@
-# Shared price cache: one poe.ninja download per hour for every user of the app.
+# Shared price cache: at most one poe.ninja download per hour for every user of the app.
+# GitHub often skips scheduled runs, so the job is offered four times an hour and stops early while prices are fresh.
 # The result lives in a separate "prices" branch that always holds a single commit.
 name: prices
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,8 +16,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Check age
+        id: age
+        run: |
+          fresh=no
+          if [ "${{ github.event_name }}" = schedule ] && git fetch -q --depth 1 origin prices; then
+            age=$(( $(date +%s) - $(git show FETCH_HEAD:poe2.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["updated"])') ))
+            echo "prices are $age s old"
+            if [ "$age" -lt 3000 ]; then fresh=yes; fi
+          fi
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
       - run: python3 tools/fetch_prices.py out
+        if: steps.age.outputs.fresh != 'yes'
       - name: Publish
+        if: steps.age.outputs.fresh != 'yes'
         run: |
           cd out
           git init -q -b prices
