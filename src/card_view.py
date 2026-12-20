@@ -1,4 +1,5 @@
 """Draws overlay cards on a canvas. The same drawing is used in the game and in the settings preview."""
+from i18n import t
 from theme import (BG, FAINT, FG, GOLD, INK, LINE, MUTED, RARITY, TINTS, TONES, WARN, Fonts, change_color, fit,
                    short_verdict, split_name)
 
@@ -25,6 +26,8 @@ class CardView:
         self.canvas.delete("all")
         if "prices" in card:
             width, height = self.prices(card)
+        elif "craft" in card:
+            width, height = self.craft(card)
         elif "map" in card:
             width, height = self.map(card)
         elif "groups" in card:
@@ -178,6 +181,43 @@ class CardView:
                 y = self.text(x + px(12), y, mod["why"], color if mod["level"] != "ok" else MUTED, 12, wrap=right - x - px(12))
             self.canvas.create_rectangle(x, top + px(2), x + px(4), y - px(1), fill=color, outline="")
         return width, self.note(card, y, width)
+
+    def changes(self, x, y, right, mod, color=FG):
+        """A modifier with what it gives underneath."""
+        y = self.text(x, y, mod["text"], color, 13, wrap=right - x)
+        left = x
+        for name, value in (("DPS", mod["dps"]), ("EHP", mod["ehp"])):
+            if abs(value) >= 0.1:
+                item = self.canvas.create_text(left, y, text=f"{name} {value:+.1f}%", anchor="nw", fill=change_color(value),
+                                               font=self.fonts.get(12, True))
+                left = self.canvas.bbox(item)[2] + self.px(10)
+        return y + (self.px(17) if left > x else 0)
+
+    def craft(self, card):
+        px, advice = self.px, card["craft"]
+        column, gap = px(270), px(28)
+        width = 2 * px(PAD) + 2 * column + gap
+        x = px(PAD)
+        top = self.text(x, self.header(card, width) + px(10), card["verdict"], TONES[card["tone"]], 15, True) + px(8)
+        bottom = top
+        for index, (side, title) in enumerate((("Prefix", t("Префікси")), ("Suffix", t("Суфікси")))):
+            left, free = x + index * (column + gap), advice["free"][side]
+            y = self.text(left, top, title + " · " + (t("вільно {count}", count=free) if free else t("місця немає")),
+                          GOLD if free else MUTED, 13, True) + px(4)
+            for mod in advice[side]["mods"]:
+                y = self.changes(left, y, left + column, mod, FG if free else MUTED) + px(5)
+            if not advice[side]["mods"]:
+                y = self.text(left, y, t("Нічого корисного для білда"), MUTED, 13)
+            bottom = max(bottom, y)
+        if advice["weak"]:
+            y = bottom + px(6)
+            self.rule(y, width)
+            bottom = self.text(x, y + px(8), t("Найменше дають зараз"), GOLD, 13, True) + px(3)
+            for line in advice["weak"]:
+                bottom = self.changes(x, bottom, width - px(PAD), line) + px(3)
+                if max(abs(line["dps"]), abs(line["ehp"])) < 0.1:
+                    bottom = self.text(x, bottom - px(3), t("нічого для DPS і EHP"), MUTED, 12) + px(3)
+        return width, self.note(card, bottom, width)
 
     def extended(self, card):
         px, head = self.px, card["headline"]

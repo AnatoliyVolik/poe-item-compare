@@ -347,11 +347,17 @@ local function rareRaw(item, explicitModLines)
 	return "Rarity: RARE\nNew Item\n" .. item.baseName .. "\n" .. table.concat(lines, "\n")
 end
 
+-- PoE 1 PoB keeps drop-only, corrupted and mercenary modifiers in the same table; only common ones can be planned for.
+local function isCommon(item, modId)
+	local mods = data.itemMods
+	return not (mods.Explicit and item.affixes == mods.Item and not mods.Explicit[modId]) and not modId:match("^Delve")
+end
+
 -- The best tier of every modifier group that can appear on this item at this level.
 local function rollableMods(item, maxLevel)
 	local best = {}
-	for _, mod in pairs(item.affixes or {}) do
-		if (mod.type == "Prefix" or mod.type == "Suffix") and mod.weightKey and mod[1] and (mod.level or 1) <= maxLevel
+	for modId, mod in pairs(item.affixes or {}) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and isCommon(item, modId) and mod.weightKey and mod[1] and (mod.level or 1) <= maxLevel
 			and item:GetModSpawnWeight(mod) > 0 then
 			-- Damage types and the like share a group, so the text without numbers is part of the key.
 			local key = mod.type .. "|" .. tostring(mod.group) .. "|" .. mod[1]:gsub("[%d%.%-%(%)]+", "#")
@@ -368,6 +374,24 @@ local function rollableMods(item, maxLevel)
 	return list
 end
 
+local function skeleton(line)
+	return (line:gsub("%([%d%.%-]+%)", "#"):gsub("%d+%.?%d*", "#"))
+end
+
+-- Modifier text without numbers -> "Prefix" or "Suffix" for everything that can be on this item.
+local function affixSides(item)
+	local single, hybrid = {}, {}
+	for modId, mod in pairs(item.affixes or {}) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and isCommon(item, modId) and mod.weightKey and item:GetModSpawnWeight(mod) > 0 then
+			for _, line in ipairs(mod) do
+				(mod[2] and hybrid or single)[skeleton(line)] = mod.type
+			end
+		end
+	end
+	-- A line that also exists alone is more likely to be that modifier than a part of a two-line one.
+	return setmetatable(single, { __index = hybrid })
+end
+
 -- slotName: where the item goes. With useInput the copied item in POB_INPUT is examined as it is
 -- (what to craft on it); otherwise the worn item's base without modifiers (what to look for).
 function POB_slot_mods(slotName, maxLevel, useInput)
@@ -377,6 +401,9 @@ function POB_slot_mods(slotName, maxLevel, useInput)
 	local item = useInput and new("Item"):Item(POB_INPUT) or worn
 	if not item or not item.base then
 		return json.encode({ error = "no_item" })
+	end
+	if useInput then
+		maxLevel = item.itemLevel or 100
 	end
 	tab:UpdateSockets()
 	local calc = build().calcsTab:GetMiscCalculator()
@@ -405,7 +432,7 @@ function POB_slot_mods(slotName, maxLevel, useInput)
 		end
 		if useInput then
 			-- What each present modifier is worth: the result without it.
-			local explicit = item.explicitModLines
+			local explicit, sides = item.explicitModLines, affixSides(item)
 			for index, modLine in ipairs(explicit) do
 				local rest = {}
 				for other, line in ipairs(explicit) do
@@ -414,11 +441,13 @@ function POB_slot_mods(slotName, maxLevel, useInput)
 					end
 				end
 				local value = try(new("Item"):Item(rareRaw(item, rest)))
-				found.lines[#found.lines + 1] = { line = modLine.line, dps = value[1], ehp = value[2] }
+				found.lines[#found.lines + 1] = { line = modLine.line, dps = value[1], ehp = value[2],
+					side = sides[skeleton(modLine.line)] }
 			end
 		end
 		return found
 	end)
+	result.type = item.type
 	result.item, result.base, result.rarity, result.slot = item.name, item.baseName, item.rarity, slotName
 	return json.encode(result)
 end

@@ -28,7 +28,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         path = pathlib.Path(folder) / "ui.json"
         settings = Settings(path)
-        check("default keys", settings.codes() == [0x77, 0x78, 0x79, 0x76, 0x75])
+        check("default keys", settings.codes() == [0x77, 0x78, 0x79, 0x76, 0x75, 0x74, 0x73, 0x72])
         settings.set_key("compare", "F7")
         check("used key is swapped", settings.keys["compare"] == "F7" and settings.keys["prices"] == "F8")
         settings.scale = 120
@@ -39,7 +39,7 @@ def main():
             path.write_text(broken, encoding="utf-8")
             loaded = Settings(path)
             check(f"broken file gives defaults: {broken[:24]!r}", loaded.scale == 100 and loaded.keys["compare"] == "F8"
-                  and len(set(loaded.keys.values())) == 5)
+                  and len(set(loaded.keys.values())) == 8)
         path.write_text(json.dumps({"keys": {"compare": "F6", "details": "F9", "equip": "F10", "prices": "F7"}}), encoding="utf-8")
         check("keys of an older version are kept", Settings(path).keys["compare"] == "F6"
               and Settings(path).keys["trade"] not in ("F6", "F9", "F10", "F7"))

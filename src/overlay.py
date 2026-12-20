@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 from game_log import GameLog, log_path_for  # noqa: E402
+from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
 from card_view import CardView  # noqa: E402
 from main_window import MainWindow  # noqa: E402
@@ -413,6 +414,22 @@ class Engine:
         slots = [{**slot, "item": names.get(slot["slot"]) or slot["item"]} for slot in slots if slot]
         return sorted(slots, key=lambda slot: -slot["gap"]), self.level, russian
 
+    def craft_card_for(self, text):
+        status, english, _, title = self.prepare(text)
+        if status != "ok":
+            return status_card(status)
+        result = self.comparator.compare(english, self.profile)
+        if "error" in result or not result["options"]:
+            return build_card(result, self.mtime)
+        lines = original_lines(text, self.translator) if title else None
+        # PoE 1 counts the main skill for the swap set too, which says little; the first set is the one in use.
+        slots = [option["slot"] for option in result["options"]]
+        slot = next((name for name in slots if self.game == "poe2" or weapon_set(name) < 2), slots[0])
+        advice = craft_advice(self.comparator, english, slot, self.profile, bool(title), lines)
+        if not advice:
+            return message_card("Не порівнюється", "Цей предмет не можна вдягнути або PoB його не знає.")
+        return craft_card(title or result["item"], item_rarity(english), advice, text, slot_label(slot))
+
     def candidate_for(self, text):
         """Returns (candidate, None) for the gear panel or (None, message card)."""
         status, text, missed, title = self.prepare(text)
@@ -669,6 +686,12 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                             candidate, card = engine.candidate_for(copy_hovered_item())
                         except Exception as error:  # A single bad item must not stop the overlay.
                             print(f"compare error: {error}", flush=True)
+                            card = message_card("Помилка розрахунку", "Цей предмет не вдалося порахувати.", "worse")
+                    elif message.wParam == 6:
+                        try:
+                            card = engine.craft_card_for(copy_hovered_item())
+                        except Exception as error:  # A single bad item must not stop the overlay.
+                            print(f"craft error: {error}", flush=True)
                             card = message_card("Помилка розрахунку", "Цей предмет не вдалося порахувати.", "worse")
                     else:
                         card = engine.card_for(copy_hovered_item(), extended)
