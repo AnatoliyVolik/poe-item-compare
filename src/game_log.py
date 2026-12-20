@@ -6,6 +6,8 @@ import pathlib
 import re
 import time
 
+from i18n import t
+
 MAX_SCAN_BYTES = 4 * 1024 * 1024
 STALE_ZONES = 10
 SYSTEM_LINE = re.compile(r"^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*?\] : (.*)$")
@@ -82,6 +84,6 @@ class GameLog:
         levels = self.top_level - self.base_level
         if levels <= 0 and self.zones < STALE_ZONES:
             return None
-        parts = [f"рівень +{levels}"] if levels > 0 else []
-        parts.append(f"локацій: {self.zones}")
-        return "Дані могли застаріти (" + ", ".join(parts) + "). Онови білд у PoB і натисни Save."
+        parts = [t("рівень +{count}", count=levels)] if levels > 0 else []
+        parts.append(t("локацій: {count}", count=self.zones))
+        return t("Дані могли застаріти ({parts}). Онови білд у PoB і натисни Save.", parts=", ".join(parts))

@@ -4,6 +4,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from i18n import t
+
 BG, PANEL, RAISED, LINE = "#100e0c", "#1a1714", "#2a251f", "#3d352b"
 FG, MUTED, FAINT = "#ece4d6", "#a89c8a", "#857a6b"
 GOLD, GOLD_HOVER, INK = "#d3ae62", "#e6c47d", "#17120a"
@@ -25,10 +27,10 @@ def short_verdict(label):
 def age_text(seconds):
     minutes = int(seconds // 60)
     if minutes < 1:
-        return "щойно"
+        return t("щойно")
     if minutes < 120:
-        return f"{minutes} хв тому"
-    return f"{minutes // 60} год тому" if minutes < 2880 else f"{minutes // 1440} дн. тому"
+        return t("{count} хв тому", count=minutes)
+    return t("{count} год тому", count=minutes // 60) if minutes < 2880 else t("{days} дн. тому", days=minutes // 1440)
 
 
 def split_name(item):

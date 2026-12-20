@@ -12,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 
+from i18n import t
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 I18N = ROOT / "vendor" / "i18n"
 PRICE_URL = "https://raw.githubusercontent.com/AnatoliyVolik/poe-item-compare/prices/{game}.json"
@@ -45,12 +47,13 @@ COUNT = re.compile(r"^(?:(\d{1,4})\s*[xхX×Х]|[xхX×Х]\s*(\d{1,4})|(\d{1,4})
 
 
 def fold(text):
-    text = re.sub(r"[^0-9a-zа-я]+", " ", text.lower().replace("ё", "е"))
+    text = re.sub(t(r"[^0-9a-zа-я]+"), " ", text.lower().replace("ё", t("е")))
     return " ".join(text.translate(LOOKALIKE).translate(FOLD).split())
 
 
 def category_label(category):
-    return CATEGORIES.get(category) or ("Унікальні" if category.startswith("Unique") else category)
+    name = CATEGORIES.get(category)
+    return t(name) if name else t("Унікальні") if category.startswith("Unique") else category
 
 
 def trend_of(item):
@@ -139,7 +142,7 @@ class PriceBook:
     def price_label(self, entry):
         text = self.format(entry["total"])
         if entry["max"] > entry["value"] * 1.05:
-            text = f"від {text}"
+            text = t("від {price}", price=text)
         elif entry["thin"] or entry["unsure"]:
             text = f"≈{text}"
         return text
@@ -149,9 +152,9 @@ class PriceBook:
         sections = [s.strip().splitlines() for s in (text or "").replace("\r\n", "\n").split("--------")]
         head = [line.strip() for section in sections[:2] for line in section if line.strip()]
         russian = bool(re.search(r"[А-Яа-яЁё]", head[0])) if head else False
-        stack = re.search(r"(?:Stack Size|Размер стопки):\s*([\d\s.,\u00a0]+)/", text or "")
+        stack = re.search(t(r"(?:Stack Size|Размер стопки):\s*([\d\s.,\u00a0]+)/"), text or "")
         count = int(re.sub(r"\D", "", stack.group(1)) or 1) if stack else 1
-        level = re.search(r"^(?:Level|Уровень):\s*(\d+)", text or "", re.M)
+        level = re.search(t(r"^(?:Level|Уровень):\s*(\d+)"), text or "", re.M)
         for line in head[:6]:
             in_name = LEVEL.search(line)
             name = fold(LEVEL.sub("", line))
@@ -258,7 +261,7 @@ class PriceBook:
         """"3x" that the OCR returned as a separate line just left or right of the name."""
         x, y, w, h = box
         for row in rows:
-            if len(row["words"]) != 1 or not re.search(r"[xхX×Х]", row["words"][0][0]):
+            if len(row["words"]) != 1 or not re.search(t(r"[xхX×Х]"), row["words"][0][0]):
                 continue
             cx, cy, cw, ch = row["box"]
             if abs((cy + ch / 2) - (y + h / 2)) < h * 0.6 and -3 * h < max(x - cx - cw, cx - x - w) < 3 * h:

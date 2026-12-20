@@ -25,7 +25,7 @@ class FarmPanel(tk.Frame):
         self.run = Button(head, fonts, "", self.toggle, "main")
         self.run.pack(side="right")
         label(head, fonts, t("Що фармиш")).pack(side="left", padx=(0, px(10)))
-        self.name = tk.StringVar(self, value=log.active["name"] if log.active else t("Мапи"))
+        self.name = tk.StringVar(self, value=t(log.active["name"] if log.active else "Мапи"))
         self.chooser = ttk.Combobox(head, textvariable=self.name, values=[t(name) for name in STRATEGIES], width=22,
                                     style="Dark.TCombobox", font=fonts.get(13))
         self.chooser.pack(side="left")
@@ -76,7 +76,9 @@ class FarmPanel(tk.Frame):
         return ("−" if value < 0 else "") + self.book.format(abs(value)) if value else "0"
 
     def current_name(self):
-        return self.name.get().strip() or t("Мапи")
+        """Known strategies are saved in the language of the source, so a new language does not split their totals."""
+        name = self.name.get().strip() or t("Мапи")
+        return next((key for key in STRATEGIES if t(key) == name), name)
 
     def renamed(self):
         self.log.rename(self.current_name())
@@ -99,7 +101,7 @@ class FarmPanel(tk.Frame):
         self.log.add(entry["title"], entry["count"], entry["total"], self.current_name())
         self.render()
         value, seconds = total(self.log.active), self.log.seconds()
-        return t("{name}: {total} за {time}, {hour} за годину", name=self.log.active["name"], total=self.money(value),
+        return t("{name}: {total} за {time}, {hour} за годину", name=t(self.log.active["name"]), total=self.money(value),
                  time=clock_text(seconds), hour=self.money(per_hour(value, seconds)))
 
     def manual(self, sign):
@@ -148,13 +150,13 @@ class FarmPanel(tk.Frame):
         if log.past:
             self.section(t("Що приносить найбільше"))
             for name, count, seconds, value in log.summary():
-                self.line(name, t("{hour} за годину", hour=self.money(per_hour(value, seconds))),
+                self.line(t(name), t("{hour} за годину", hour=self.money(per_hour(value, seconds))),
                           t("сесій: {count} · {time}", count=count, time=clock_text(seconds)))
             self.section(t("Минулі сесії"))
             for session in log.past[:SHOWN_SESSIONS]:
                 when = time.strftime("%d.%m %H:%M", time.localtime(session["started"]))
                 sure = self.asked == session["id"]
-                self.line(f"{when} · {session['name']} · {clock_text(session['seconds'])}", self.money(total(session)),
+                self.line(f"{when} · {t(session['name'])} · {clock_text(session['seconds'])}", self.money(total(session)),
                           t("Точно видалити?") if sure else t("Видалити"),
                           lambda session=session: self.forget(session["id"]))
         tk.Frame(self.body, bg=BG, height=px(12)).pack()

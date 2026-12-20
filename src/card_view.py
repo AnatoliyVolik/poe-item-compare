@@ -67,7 +67,7 @@ class CardView:
         slot_font = self.fonts.get(13)
         self.canvas.create_text(x + width + px(10), y + height / 2, anchor="w", fill=FG, font=slot_font,
                                 text=fit(slot_font, row["slot"], right - x - width - px(10)))
-        replaced = f"замість {row['replaces']}" if row["replaces"] != "порожній слот" else "порожній слот"
+        replaced = t("замість {item}", item=row["replaces"]) if row["replaces"] else t("порожній слот")
         return self.text(x, y + height + px(4), fit(self.fonts.get(12), replaced, right - x), MUTED, 12)
 
     def meter(self, x, y, right, name, value):
@@ -120,12 +120,12 @@ class CardView:
         for index, (number, rows) in enumerate(zip(sets, columns)):
             x, y = px(PAD) + index * (column + gap), top
             if side_by_side:
-                y = self.text(x, y, f"Сет {number}" if number else "Інше", GOLD, 14, True) + px(6)
+                y = self.text(x, y, t("Сет {number}", number=number) if number else t("Інше"), GOLD, 14, True) + px(6)
             for position, row in enumerate(rows):
                 if position:
                     y += px(12)
                 if side_by_side:
-                    row = {**row, "slot": row["slot"].split(" · сет ")[0]}
+                    row = {**row, "slot": row["slot"].split(" · ")[0]}
                 y = self.option(x, y, x + column, row)
             bottom = max(bottom, y)
         for index in range(1, len(columns)):
@@ -245,15 +245,15 @@ class CardView:
                 line = self.text(self.canvas.bbox(new)[0] - px(4), line, f"{spaced(entry['old'])} →", MUTED, 13, anchor="ne")
             bottoms[side] = line + px(9)
         if not card["groups"]:
-            bottoms[0] = self.text(x, y, "Показники не змінюються", MUTED, 13) + px(8)
+            bottoms[0] = self.text(x, y, t("Показники не змінюються"), MUTED, 13) + px(8)
         y = max(bottoms)
         unsupported = list(card["unsupported"])
         if card["unsupported_more"]:
-            unsupported.append(f"і ще {card['unsupported_more']}")
-        for title, lines, color in (("Постійні ефекти флаконів", card["effects"], FG),
-                                    ("Попередження", [f"⚠ {text}" for text in card["warnings"]], WARN),
-                                    ("Інші слоти", card["others"], FG),
-                                    ("Не враховано в розрахунку", unsupported, WARN)):
+            unsupported.append(t("і ще {count}", count=card["unsupported_more"]))
+        for title, lines, color in ((t("Постійні ефекти флаконів"), card["effects"], FG),
+                                    (t("Попередження"), [f"⚠ {text}" for text in card["warnings"]], WARN),
+                                    (t("Інші слоти"), card["others"], FG),
+                                    (t("Не враховано в розрахунку"), unsupported, WARN)):
             if lines:
                 y = self.text(x, y, title, GOLD, 13, True) + px(2)
                 for line in lines:

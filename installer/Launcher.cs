@@ -19,9 +19,12 @@ static class Program
 
     public static string BaseDir { get { return AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); } }
 
+    public static string SettingsPath { get { return Path.Combine(BaseDir, "app", ".pob-user", "ui.json"); } }
+
     [STAThread]
     static int Main(string[] args)
     {
+        Lang.Load(SettingsPath);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         bool uninstall = args.Length > 0 && args[0] == "--uninstall";
@@ -34,8 +37,8 @@ static class Program
                 if (!quiet)
                 {
                     MessageBox.Show(uninstall
-                        ? "Спочатку закрий програму через значок у треї."
-                        : "Програма вже працює. Її значок є в треї біля годинника.", AppName);
+                        ? Lang.T("Спочатку закрий програму через значок у треї.", "Close the program from its tray icon first.", "Сначала закрой программу через значок в трее.")
+                        : Lang.T("Програма вже працює. Її значок є в треї біля годинника.", "The program is already running. Its icon is in the tray near the clock.", "Программа уже работает. Её значок в трее возле часов."), AppName);
                 }
                 return 1;
             }
@@ -54,12 +57,12 @@ sealed class Tray : ApplicationContext
 
     readonly NotifyIcon icon = new NotifyIcon();
     readonly Control ui = new Control();
-    readonly ToolStripMenuItem status = new ToolStripMenuItem("Запуск...");
+    readonly ToolStripMenuItem status = new ToolStripMenuItem(Lang.T("Запуск...", "Starting...", "Запуск..."));
     readonly string appDir = Path.Combine(Program.BaseDir, "app");
     readonly string python = Path.Combine(Program.BaseDir, "runtime", "python.exe");
     readonly string logPath = Path.Combine(Program.BaseDir, "overlay.log");
     readonly string gamePath = Path.Combine(Program.BaseDir, "game.txt");
-    readonly ToolStripMenuItem updateItem = new ToolStripMenuItem("Доступне оновлення");
+    readonly ToolStripMenuItem updateItem = new ToolStripMenuItem(Lang.T("Доступне оновлення", "Update available", "Доступно обновление"));
     bool balloonOpensReleases;
     readonly ToolStripMenuItem poe1Item = new ToolStripMenuItem("PoE 1");
     readonly ToolStripMenuItem poe2Item = new ToolStripMenuItem("PoE 2");
@@ -93,33 +96,11 @@ sealed class Tray : ApplicationContext
         IntPtr handle = ui.Handle;
         GC.KeepAlive(handle);
         status.Enabled = false;
-        ContextMenuStrip menu = new ContextMenuStrip();
-        menu.Items.Add(status);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Спорядження", null, delegate { SendToOverlay("open_gear"); });
-        menu.Items.Add("Ціни", null, delegate { SendToOverlay("open_prices"); });
-        menu.Items.Add("Оцінка речі", null, delegate { SendToOverlay("open_trade"); });
-        menu.Items.Add("Налаштування", null, delegate { SendToOverlay("open_settings"); });
-        menu.Items.Add(new ToolStripSeparator());
-        ToolStripMenuItem games = new ToolStripMenuItem("Гра");
-        poe1Item.Click += delegate { SwitchGame("poe1", false); };
-        poe2Item.Click += delegate { SwitchGame("poe2", false); };
-        games.DropDownItems.Add(poe1Item);
-        games.DropDownItems.Add(poe2Item);
-        menu.Items.Add(games);
-        menu.Items.Add("Відкрити Path of Building", null, delegate { OpenPob(); });
-        menu.Items.Add("Перезапустити оверлей", null, delegate { StartOverlay(); });
-        menu.Items.Add("Журнал", null, delegate { OpenLog(); });
-        menu.Items.Add(new ToolStripSeparator());
         updateItem.Visible = false;
         updateItem.Click += delegate { OpenReleases(); };
-        menu.Items.Add(updateItem);
-        menu.Items.Add("Перевірити оновлення", null, delegate { CheckForUpdate(true); });
-        menu.Items.Add("Про програму", null, delegate { ShowAbout(); });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Вихід", null, delegate { Quit(); });
-        DarkMenu.Apply(menu);
-        icon.ContextMenuStrip = menu;
+        poe1Item.Click += delegate { SwitchGame("poe1", false); };
+        poe2Item.Click += delegate { SwitchGame("poe2", false); };
+        BuildMenu();
         icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         icon.Text = Program.AppName;
         icon.Visible = true;
@@ -133,6 +114,33 @@ sealed class Tray : ApplicationContext
         catch (IOException) { }
         StartOverlay();
         CheckForUpdate(false);
+    }
+
+    void BuildMenu()
+    {
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add(status);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("Спорядження", "Gear", "Снаряжение"), null, delegate { SendToOverlay("open_gear"); });
+        menu.Items.Add(Lang.T("Ціни", "Prices", "Цены"), null, delegate { SendToOverlay("open_prices"); });
+        menu.Items.Add(Lang.T("Оцінка речі", "Price check", "Оценка вещи"), null, delegate { SendToOverlay("open_trade"); });
+        menu.Items.Add(Lang.T("Налаштування", "Settings", "Настройки"), null, delegate { SendToOverlay("open_settings"); });
+        menu.Items.Add(new ToolStripSeparator());
+        ToolStripMenuItem games = new ToolStripMenuItem(Lang.T("Гра", "Game", "Игра"));
+        games.DropDownItems.Add(poe1Item);
+        games.DropDownItems.Add(poe2Item);
+        menu.Items.Add(games);
+        menu.Items.Add(Lang.T("Відкрити Path of Building", "Open Path of Building", "Открыть Path of Building"), null, delegate { OpenPob(); });
+        menu.Items.Add(Lang.T("Перезапустити оверлей", "Restart overlay", "Перезапустить оверлей"), null, delegate { StartOverlay(); });
+        menu.Items.Add(Lang.T("Журнал", "Log", "Журнал"), null, delegate { OpenLog(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(updateItem);
+        menu.Items.Add(Lang.T("Перевірити оновлення", "Check for updates", "Проверить обновления"), null, delegate { CheckForUpdate(true); });
+        menu.Items.Add(Lang.T("Про програму", "About", "О программе"), null, delegate { ShowAbout(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("Вихід", "Exit", "Выход"), null, delegate { Quit(); });
+        DarkMenu.Apply(menu);
+        icon.ContextMenuStrip = menu;
     }
 
     // One request to the public GitHub Releases API per launch (or menu click).
@@ -189,14 +197,17 @@ sealed class Tray : ApplicationContext
         Version latest = ParseVersion(tag);
         if (latest != null && latest > new Version(AppInfo.Version))
         {
-            updateItem.Text = "Доступна версія " + latest + ": завантажити";
+            updateItem.Text = Lang.T("Доступна версія ", "New version ", "Доступна версия ") + latest + Lang.T(": завантажити", ": download", ": скачать");
             updateItem.Visible = true;
-            Balloon("Доступна нова версія " + latest + " (у тебе " + AppInfo.Version + "). Клацни, щоб відкрити сторінку завантаження.", ToolTipIcon.Info);
+            Balloon(string.Format(Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб відкрити сторінку завантаження.",
+                "Version {0} is available (you have {1}). Click to open the download page.",
+                "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы открыть страницу загрузки."), latest, AppInfo.Version), ToolTipIcon.Info);
             balloonOpensReleases = true;
         }
         else if (manual)
         {
-            Balloon(error != null ? "Не вдалося перевірити оновлення: " + error : "У тебе остання версія (" + AppInfo.Version + ").",
+            Balloon(error != null ? Lang.T("Не вдалося перевірити оновлення: ", "Could not check for updates: ", "Не удалось проверить обновления: ") + error
+                : Lang.T("У тебе остання версія", "You have the latest version", "У тебя последняя версия") + " (" + AppInfo.Version + ").",
                 error != null ? ToolTipIcon.Warning : ToolTipIcon.Info);
         }
     }
@@ -240,7 +251,7 @@ sealed class Tray : ApplicationContext
     {
         if (!HasPob(key))
         {
-            if (!automatic) Balloon("Path of Building для цієї гри не встановлено.", ToolTipIcon.Warning);
+            if (!automatic) Balloon(Lang.T("Path of Building для цієї гри не встановлено.", "Path of Building for this game is not installed.", "Path of Building для этой игры не установлен."), ToolTipIcon.Warning);
             return;
         }
         if (key == game && process != null) return;
@@ -249,7 +260,7 @@ sealed class Tray : ApplicationContext
         try { File.WriteAllText(gamePath, game); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        if (automatic) Balloon("Перемикаюся на " + GameName + "...", ToolTipIcon.Info);
+        if (automatic) Balloon(Lang.T("Перемикаюся на ", "Switching to ", "Переключаюсь на ") + GameName + "...", ToolTipIcon.Info);
         StartOverlay();
     }
 
@@ -259,7 +270,7 @@ sealed class Tray : ApplicationContext
         stopping = false;
         poe1Item.Checked = game == "poe1";
         poe2Item.Checked = game == "poe2";
-        SetStatus(GameName + ": запуск...");
+        SetStatus(GameName + Lang.T(": запуск...", ": starting...", ": запуск..."));
         try
         {
             lock (logLock)
@@ -293,8 +304,8 @@ sealed class Tray : ApplicationContext
         }
         catch (Exception error)
         {
-            SetStatus("Помилка запуску");
-            Balloon("Не вдалося запустити оверлей: " + error.Message, ToolTipIcon.Error);
+            SetStatus(Lang.T("Помилка запуску", "Start failed", "Ошибка запуска"));
+            Balloon(Lang.T("Не вдалося запустити оверлей: ", "Could not start the overlay: ", "Не удалось запустить оверлей: ") + error.Message, ToolTipIcon.Error);
         }
     }
 
@@ -311,11 +322,10 @@ sealed class Tray : ApplicationContext
     void HandleLine(string line)
     {
         lastLine = line;
-        if (line.StartsWith("Готово"))
+        if (line.StartsWith("READY "))
         {
-            SetStatus(GameName + ": працює");
-            int hint = line.IndexOf("Наведи курсор");
-            Balloon(GameName + " готово. " + (hint < 0 ? "" : line.Substring(hint)), ToolTipIcon.Info);
+            SetStatus(GameName + Lang.T(": працює", ": running", ": работает"));
+            Balloon(GameName + ": " + line.Substring("READY ".Length), ToolTipIcon.Info);
         }
         else if (line.StartsWith("SWITCH_GAME "))
         {
@@ -323,21 +333,32 @@ sealed class Tray : ApplicationContext
         }
         else if (line == "NEED_BUILD")
         {
-            SetStatus(GameName + ": немає білду");
-            Balloon("Імпортуй персонажа " + GameName + " в Path of Building і натисни Save.", ToolTipIcon.Info);
+            SetStatus(GameName + Lang.T(": немає білду", ": no build", ": нет билда"));
+            Balloon(string.Format(Lang.T("Імпортуй персонажа {0} в Path of Building і натисни Save.",
+                "Import your {0} character in Path of Building and press Save.",
+                "Импортируй персонажа {0} в Path of Building и нажми Save."), GameName), ToolTipIcon.Info);
             if (!openedPob) { openedPob = true; OpenPob(); }
         }
         else if (line.StartsWith("KEYS_BUSY "))
         {
-            Balloon("Клавішу " + line.Substring("KEYS_BUSY ".Length) + " зайняла інша програма. Вибери іншу: меню «Налаштування».", ToolTipIcon.Warning);
+            Balloon(string.Format(Lang.T("Клавішу {0} зайняла інша програма. Вибери іншу: меню «Налаштування».",
+                "Another program already uses {0}. Choose another key in \"Settings\".",
+                "Клавишу {0} заняла другая программа. Выбери другую: меню «Настройки»."), line.Substring("KEYS_BUSY ".Length)), ToolTipIcon.Warning);
         }
         else if (line == "OPEN_POB")
         {
             OpenPob();
         }
-        else if (line.StartsWith("Білд оновлено"))
+        else if (line == "LANGUAGE")
         {
-            SetStatus(GameName + ": працює");
+            Lang.Load(Program.SettingsPath);
+            BuildMenu();
+            StartOverlay();
+            SendToOverlay("open_settings");
+        }
+        else if (line.StartsWith("RELOADED "))
+        {
+            SetStatus(GameName + Lang.T(": працює", ": running", ": работает"));
         }
     }
 
@@ -345,8 +366,8 @@ sealed class Tray : ApplicationContext
     {
         if (stopping || finished != process) return;
         process = null;
-        SetStatus("Зупинено");
-        Balloon("Оверлей зупинився. " + lastLine, ToolTipIcon.Warning);
+        SetStatus(Lang.T("Зупинено", "Stopped", "Остановлено"));
+        Balloon(Lang.T("Оверлей зупинився. ", "The overlay has stopped. ", "Оверлей остановился. ") + lastLine, ToolTipIcon.Warning);
     }
 
     void SendToOverlay(string command)
@@ -362,7 +383,7 @@ sealed class Tray : ApplicationContext
         }
         catch (IOException) { }
         catch (InvalidOperationException) { }
-        Balloon("Оверлей не працює. Натисни «Перезапустити оверлей».", ToolTipIcon.Warning);
+        Balloon(Lang.T("Оверлей не працює. Натисни «Перезапустити оверлей».", "The overlay is not running. Choose \"Restart overlay\".", "Оверлей не работает. Нажми «Перезапустить оверлей»."), ToolTipIcon.Warning);
     }
 
     void OpenPob()
@@ -388,7 +409,7 @@ sealed class Tray : ApplicationContext
         }
         catch (Exception error)
         {
-            Balloon("Не вдалося відкрити Path of Building: " + error.Message, ToolTipIcon.Error);
+            Balloon(Lang.T("Не вдалося відкрити Path of Building: ", "Could not open Path of Building: ", "Не удалось открыть Path of Building: ") + error.Message, ToolTipIcon.Error);
         }
     }
 
@@ -399,18 +420,47 @@ sealed class Tray : ApplicationContext
 
     void ShowAbout()
     {
-        MessageBox.Show(
-            "Порівняння предметів Path of Exile 1 і Path of Exile 2 через Path of Building.\n" +
-            "Програма сама перемикається на гру, вікно якої активне.\n" +
-            "Гра може бути англійською або російською. Російський текст перекладається словниками " +
-            "Awakened PoE Trade та Exiled Exchange 2 (ліцензія MIT).\n\n" +
-            "Клавіші, якщо їх не змінено в налаштуваннях:\nF8: коротка картка\nF9: детальна картка\nF10: додати вдягнуту річ у «Спорядження»\nF7: ціни предметів на екрані і найдорожчий з них\nF6: ціна речі або пошук схожих на торговому сайті у твоєму браузері\n\n" +
+        string[] uk = {
+            "Порівняння предметів Path of Exile 1 і Path of Exile 2 через Path of Building.",
+            "Програма сама перемикається на гру, вікно якої активне. Гра може бути англійською або російською. " +
+            "Російський текст перекладається словниками Awakened PoE Trade та Exiled Exchange 2 (ліцензія MIT).", "",
+            "Клавіші, якщо їх не змінено в налаштуваннях:",
+            "F8: коротка картка речі або небезпеки мапи", "F9: детальна картка", "F10: додати вдягнуту річ у «Спорядження»",
+            "F7: ціни предметів на екрані і найдорожчий з них", "F6: ціна речі або пошук схожих на торговому сайті у твоєму браузері",
+            "F5: що варто скрафтити на речі", "F4: додати здобич у лічильник фарму", "F3: показати або сховати нотатку", "",
             "Клавіші діють лише в активному вікні гри. Одне натискання: один Ctrl+C і одне читання буфера. " +
             "Клавіша цін ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
-            "Лог Client.txt читається лише для нагадування про застарілі дані.\n\n" +
-            "Версія " + AppInfo.Version + ". При запуску програма один раз питає api.github.com, чи є новіша версія; " +
-            "оновлень сама не ставить. Ціни з poe.ninja оновлюються через сховище програми на GitHub.\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer,
-            Program.AppName);
+            "Лог Client.txt читається лише для нагадування про застарілі дані.", "",
+            "При запуску програма один раз питає api.github.com, чи є новіша версія. " +
+            "Ціни з poe.ninja оновлюються через сховище програми на GitHub.", "", "Версія " + AppInfo.Version };
+        string[] en = {
+            "Item comparison for Path of Exile 1 and Path of Exile 2, calculated by Path of Building.",
+            "The program switches to the game whose window is active. The game can be in English or Russian. " +
+            "Russian text is translated with the dictionaries of Awakened PoE Trade and Exiled Exchange 2 (MIT license).", "",
+            "Keys, unless changed in the settings:",
+            "F8: short card of an item or the dangers of a map", "F9: detailed card", "F10: add an equipped item to \"Gear\"",
+            "F7: prices of the items on screen and the most valuable one", "F6: item price or a search for similar ones on the trade site in your browser",
+            "F5: what is worth crafting on an item", "F4: add loot to the farm counter", "F3: show or hide the note", "",
+            "The keys work only while the game window is active. One press: one Ctrl+C and one clipboard read. " +
+            "The price key also reads the text of the game window with Windows tools; the picture is not saved or sent anywhere. " +
+            "Client.txt is read only to remind you about outdated data.", "",
+            "At start the program asks api.github.com once whether there is a newer version. " +
+            "Prices from poe.ninja come through the program's GitHub storage.", "", "Version " + AppInfo.Version };
+        string[] ru = {
+            "Сравнение предметов Path of Exile 1 и Path of Exile 2 через Path of Building.",
+            "Программа сама переключается на игру, окно которой активно. Игра может быть на английском или русском. " +
+            "Русский текст переводится словарями Awakened PoE Trade и Exiled Exchange 2 (лицензия MIT).", "",
+            "Клавиши, если они не изменены в настройках:",
+            "F8: короткая карточка вещи или опасности карты", "F9: подробная карточка", "F10: добавить надетую вещь в «Снаряжение»",
+            "F7: цены предметов на экране и самый дорогой из них", "F6: цена вещи или поиск похожих на торговом сайте в твоём браузере",
+            "F5: что стоит скрафтить на вещи", "F4: добавить добычу в счётчик фарма", "F3: показать или скрыть заметку", "",
+            "Клавиши действуют только в активном окне игры. Одно нажатие: один Ctrl+C и одно чтение буфера. " +
+            "Клавиша цен ещё читает текст из окна игры средствами Windows; снимок не сохраняется и никуда не отправляется. " +
+            "Лог Client.txt читается только для напоминания об устаревших данных.", "",
+            "При запуске программа один раз спрашивает api.github.com, есть ли новая версия. " +
+            "Цены с poe.ninja обновляются через хранилище программы на GitHub.", "", "Версия " + AppInfo.Version };
+        string text = Lang.T(string.Join("\n", uk), string.Join("\n", en), string.Join("\n", ru));
+        MessageBox.Show(text + "\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer, Program.AppName);
     }
 
     void Quit()
@@ -475,8 +525,11 @@ static class Uninstaller
         if (!quiet)
         {
             DialogResult answer = MessageBox.Show(
-                "Видалити " + Program.AppName + " з папки\n" + baseDir + "?\n\n" +
-                "Разом із програмою буде видалено збережені в ній білди та вхід Path of Building. Це не можна скасувати.",
+                string.Format(Lang.T(
+                    "Видалити {0} з папки\n{1}?\n\nРазом із програмою буде видалено збережені в ній білди та вхід Path of Building. Це не можна скасувати.",
+                    "Remove {0} from the folder\n{1}?\n\nThe builds saved in it and the Path of Building login are removed too. This cannot be undone.",
+                    "Удалить {0} из папки\n{1}?\n\nВместе с программой будут удалены сохранённые в ней билды и вход Path of Building. Это нельзя отменить."),
+                    Program.AppName, baseDir),
                 Program.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return 0;
         }
@@ -495,7 +548,7 @@ static class Uninstaller
         }
         catch (Exception error)
         {
-            if (!quiet) MessageBox.Show("Не вдалося видалити всі файли. Закрий Path of Building і спробуй ще раз.\n\n" + error.Message, Program.AppName);
+            if (!quiet) MessageBox.Show(Lang.T("Не вдалося видалити всі файли. Закрий Path of Building і спробуй ще раз.\n\n", "Could not delete every file. Close Path of Building and try again.\n\n", "Не удалось удалить все файлы. Закрой Path of Building и попробуй ещё раз.\n\n") + error.Message, Program.AppName);
             return 1;
         }
         ProcessStartInfo cleanup = new ProcessStartInfo("cmd.exe",

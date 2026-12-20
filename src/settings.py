@@ -4,13 +4,15 @@ import os
 import pathlib
 
 from games import ROOT
+from i18n import LANGUAGES, system_language
 
 KEYS = [f"F{n}" for n in range(2, 13)]
 ACTIONS = ("compare", "details", "equip", "prices", "trade", "craft", "farm", "notes")  # Same order as the hotkey numbers in the overlay.
 DEFAULTS = {"keys": {"compare": "F8", "details": "F9", "equip": "F10", "prices": "F7", "trade": "F6",
                      "craft": "F5", "farm": "F4", "notes": "F3"},
-            "profile": "balanced", "scale": 100, "seconds": 12}
-ALLOWED = {"profile": ("balanced", "dps", "defence"), "scale": (90, 100, 120, 140), "seconds": (8, 12, 20)}
+            "profile": "balanced", "scale": 100, "seconds": 12, "language": "uk"}
+ALLOWED = {"profile": ("balanced", "dps", "defence"), "scale": (90, 100, 120, 140), "seconds": (8, 12, 20),
+           "language": tuple(key for key, _ in LANGUAGES)}
 
 
 class Settings:
@@ -34,6 +36,8 @@ class Settings:
         for name, allowed in ALLOWED.items():
             value = saved.get(name)
             setattr(self, name, value if value in allowed else DEFAULTS[name])
+        if not self.path.is_file():
+            self.language = system_language()  # Files without a language come from the Ukrainian-only versions.
 
     def set_key(self, action, key):
         """A key already in use is swapped, so two actions never share one."""

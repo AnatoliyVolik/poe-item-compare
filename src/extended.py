@@ -1,5 +1,7 @@
 """Builds the detailed stat breakdown shown by the extended overlay card."""
 
+from i18n import t
+
 # (output key, label, format, lower is better)
 GROUPS = [
     ("Шкода", [
@@ -77,7 +79,7 @@ def stat_groups(before, after):
             if old_text == new_text:
                 continue
             improved = (new < old) if lower_is_better else (new > old)
-            rows.append({"label": label, "old": old_text, "new": new_text, "improved": improved})
+            rows.append({"label": t(label), "old": old_text, "new": new_text, "improved": improved})
         if rows:
-            groups.append({"title": title, "rows": rows})
+            groups.append({"title": t(title), "rows": rows})
     return groups

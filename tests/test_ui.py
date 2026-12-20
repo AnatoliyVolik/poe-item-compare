@@ -10,7 +10,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from card_view import CardView  # noqa: E402
 from games import slot_group, slot_label  # noqa: E402
-from main_window import SAMPLE, MainWindow  # noqa: E402
+from i18n import system_language  # noqa: E402
+from main_window import MainWindow, sample  # noqa: E402
 from settings import Settings  # noqa: E402
 from theme import age_text, dark_title_bar, split_name  # noqa: E402
 
@@ -43,7 +44,9 @@ def main():
         path.write_text(json.dumps({"keys": {"compare": "F6", "details": "F9", "equip": "F10", "prices": "F7"}}), encoding="utf-8")
         check("keys of an older version are kept", Settings(path).keys["compare"] == "F6"
               and Settings(path).keys["trade"] not in ("F6", "F9", "F10", "F7"))
+        check("older settings stay Ukrainian", Settings(path).language == "uk")
         path.unlink()
+        check("a new install follows Windows", Settings(path).language == system_language())
 
         check("slot names", (slot_label("Weapon 1 Swap"), slot_label("Ring 2"), slot_label("Jewel 28475"), slot_label("Odd"))
               == ("Основна рука · сет 2", "Кільце 2", "Самоцвіт", "Odd"))
@@ -56,9 +59,9 @@ def main():
         root = tk.Tk()
         root.withdraw()
         view = CardView(tk.Canvas(root), 1)
-        small = view.draw(SAMPLE)
+        small = view.draw(sample())
         view.set_scale(1.4)
-        large = view.draw(SAMPLE)
+        large = view.draw(sample())
         check("card grows with the scale", 1.3 < large[0] / small[0] < 1.5 and large[1] > small[1] * 1.25)
 
         sent, changes = [], []

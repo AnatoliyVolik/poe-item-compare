@@ -11,6 +11,7 @@ import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from games import GAMES  # noqa: E402
+from i18n import t  # noqa: E402
 from pob_host import ROOT, LUA_GLOBALSINDEX, PobHost  # noqa: E402
 
 PROFILES = {"balanced": (0.5, 0.5), "dps": (0.8, 0.2), "defence": (0.2, 0.8)}
@@ -38,11 +39,11 @@ def warnings_for(before, after):
     found = []
     for key, name in RESISTS.items():
         if after[key] < before[key]:
-            found.append(f"{name}: {before[key]:.0f}% → {after[key]:.0f}%")
+            found.append(f"{t(name)}: {before[key]:.0f}% → {after[key]:.0f}%")
     for key, name in ATTRIBUTES.items():
         need = after[f"Req{key}"]
         if after[key] < need <= before[key]:
-            found.append(f"{name}: не вистачає ({after[key]:.0f} з {need:.0f})")
+            found.append(t("{name}: не вистачає ({now} з {need})", name=t(name), now=f"{after[key]:.0f}", need=f"{need:.0f}"))
     return found
 
 

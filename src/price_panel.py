@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from i18n import t
 from prices import STALE_SECONDS, category_label, fold, trend_of
 from theme import BG, FG, GOLD, INK, LINE, MUTED, RAISED, TEXT_FONT, WARN, age_text, label
 from trend_chart import TrendChart
@@ -13,7 +14,7 @@ MAX_ROWS = 300
 
 def source_note(book):
     note = f"poe.ninja · {book.league} · {age_text(book.age())}"
-    return note + " (ціни застарілі)" if book.age() > STALE_SECONDS else note
+    return note + t(" (ціни застарілі)") if book.age() > STALE_SECONDS else note
 
 
 def tag_place(name, size, area, taken):
@@ -89,11 +90,11 @@ class PricePanel(tk.Frame):
                               bd=0, highlightthickness=0, font=fonts.get(14), selectbackground=GOLD,
                               selectforeground=INK)
         self.entry.pack(fill="x", padx=px(10), pady=px(6))
-        self.hint = label(field, fonts, "Назва російською або англійською", MUTED, 14)
+        self.hint = label(field, fonts, t("Назва російською або англійською"), MUTED, 14)
         self.hint.bind("<Button-1>", lambda _: self.entry.focus_set())
         self.entry.bind("<FocusIn>", lambda _: field.configure(highlightbackground=GOLD))
         self.entry.bind("<FocusOut>", lambda _: field.configure(highlightbackground=LINE))
-        self.category = tk.StringVar(self, value=ALL)
+        self.category = tk.StringVar(self, value=t(ALL))
         self.chooser = ttk.Combobox(top, textvariable=self.category, state="readonly", width=24, height=24,
                                     style="Dark.TCombobox", font=fonts.get(13))
         self.chooser.pack(side="left", fill="y", padx=(px(10), 0))
@@ -104,17 +105,17 @@ class PricePanel(tk.Frame):
         holder.pack(fill="both", expand=True, padx=(px(20), px(6)))
         self.table = ttk.Treeview(holder, columns=("english", "category", "trend", "price"), style="Dark.Treeview",
                                   selectmode="browse", height=5)
-        for column, text, width, anchor in (("#0", "Назва", 240, "w"), ("english", "Англійською", 200, "w"),
-                                            ("category", "Категорія", 140, "w"),
-                                            ("trend", "7 днів", 80, "e"), ("price", "Ціна", 110, "e")):
-            self.table.heading(column, text=text, anchor=anchor)
+        for column, text, width, anchor in (("#0", t("Назва"), 240, "w"), ("english", t("Англійською"), 200, "w"),
+                                            ("category", t("Категорія"), 140, "w"),
+                                            ("trend", t("7 днів"), 80, "e"), ("price", t("Ціна"), 110, "e")):
+            self.table.heading(column, text=t(text), anchor=anchor)
             self.table.column(column, width=px(width), minwidth=px(70), anchor=anchor,
                               stretch=column in ("#0", "english"))
         scroll = ttk.Scrollbar(holder, orient="vertical", command=self.table.yview, style="Slim.Vertical.TScrollbar")
         self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y", padx=(px(6), 0))
         self.table.pack(side="left", fill="both", expand=True)
-        self.empty = label(holder, fonts, "Нічого не знайдено", MUTED, 14)
+        self.empty = label(holder, fonts, t("Нічого не знайдено"), MUTED, 14)
         self.query.trace_add("write", lambda *_: self.fill())
         self.chooser.bind("<<ComboboxSelected>>", lambda _: (self.chooser.selection_clear(), self.fill()))
         self.chart = TrendChart(self, fonts)
@@ -125,11 +126,11 @@ class PricePanel(tk.Frame):
         self.book = book
         if book:
             labels = sorted({category_label(item["category"]) for item in book.items})
-            self.chooser.configure(values=[ALL] + labels)
-            self.note.configure(text=source_note(book) + ". «≈»: мало угод, ціна неточна. «від»: залежить від ролів.",
+            self.chooser.configure(values=[t(ALL)] + labels)
+            self.note.configure(text=source_note(book) + t(". «≈»: мало угод, ціна неточна. «від»: залежить від ролів."),
                                 fg=WARN if book.age() > STALE_SECONDS else MUTED)
         else:
-            self.note.configure(text="Ціни ще не завантажено" + (f": {error}" if error else "..."), fg=WARN)
+            self.note.configure(text=t("Ціни ще не завантажено") + (f": {error}" if error else "..."), fg=WARN)
         self.fill()
 
     def show_trend(self):
@@ -142,7 +143,7 @@ class PricePanel(tk.Frame):
     def rows(self):
         words, category = fold(self.query.get()).split(), self.category.get()
         found = [item for item in self.book.items
-                 if category in (ALL, category_label(item["category"]))
+                 if category in (t(ALL), category_label(item["category"]))
                  and all(word in fold(f"{item['name']} {item['ru'] or ''}") for word in words)]
         return sorted(found, key=lambda item: -item["value"])[:MAX_ROWS]
 

@@ -6,6 +6,7 @@ import json
 import re
 from urllib.parse import quote
 
+from i18n import t
 from translate import (ADVANCED_INFO, I18N, MARKER, NUMBER, OPPOSITES, ROLL_RANGE, SEPARATOR, UNSCALABLE, UNUSABLE,
                        _records, line_key, looks_russian, rolled)
 
@@ -238,9 +239,9 @@ def read_rows(book, lines, item):
     missed += section if recognised else []
 
     totals = []
-    for value, ref, text in ((life, "# total maximum Life", "Усього здоров'я"),
-                             (resist["elemental"], "# total Elemental Resistance", "Сума стихійних резистів, %"),
-                             (resist["chaos"], "# total to Chaos Resistance", "Резист до хаосу, %")):
+    for value, ref, text in ((life, "# total maximum Life", t("Усього здоров'я")),
+                             (resist["elemental"], "# total Elemental Resistance", t("Сума стихійних резистів, %")),
+                             (resist["chaos"], "# total to Chaos Resistance", t("Резист до хаосу, %"))):
         pseudo = book.pseudo.get(ref)
         if value > 0 and pseudo:
             totals.append({"text": text, "choices": [(pseudo, bounds(value, 1, False))], "kind": "total",
@@ -254,7 +255,7 @@ def read_rows(book, lines, item):
         props.append((key, value, local))
     else:
         props += [(key, value, True) for key, value in defences.items() if value]
-    rows = [{"text": PROPERTY_NAMES[key], "prop": key, "limit": ("min", int(value * KEEP)), "kind": "prop", "on": on}
+    rows = [{"text": t(PROPERTY_NAMES[key]), "prop": key, "limit": ("min", int(value * KEEP)), "kind": "prop", "on": on}
             for key, value, on in props]
     rows += [{"text": row["text"], "limit": row["choices"][0][1], **row} for row in totals + stats]
     if item["rarity"] == "Unique":

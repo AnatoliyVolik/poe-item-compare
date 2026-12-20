@@ -24,7 +24,8 @@ from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from farm import FarmLog  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
 from card_view import CardView  # noqa: E402
-from main_window import TABS, MainWindow  # noqa: E402
+from i18n import set_language, t  # noqa: E402
+from main_window import KEY_HINTS, TABS, MainWindow  # noqa: E402
 from notes import Notes, NoteWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
@@ -247,31 +248,31 @@ def message_card(title, body, tone="mixed"):
 
 def status_card(status):
     if status == "language":
-        return message_card("Мова не підтримується", "Переключи гру на англійську або російську.")
+        return message_card(t("Мова не підтримується"), t("Переключи гру на англійську або російську."))
     if status == "untranslated":
-        return message_card("Не вдалося перекласти", "Базовий тип цього предмета немає в словнику.")
-    return message_card("Предмет не знайдено", "Наведи курсор на річ в інвентарі.", "same")
+        return message_card(t("Не вдалося перекласти"), t("Базовий тип цього предмета немає в словнику."))
+    return message_card(t("Предмет не знайдено"), t("Наведи курсор на річ в інвентарі."), "same")
 
 
 def build_card(result, build_time, now=None):
     if "error" in result:
-        return message_card("Не порівнюється", "Цей предмет не можна вдягнути або PoB його не знає.")
+        return message_card(t("Не порівнюється"), t("Цей предмет не можна вдягнути або PoB його не знає."))
     if not result["options"]:
-        return message_card(result["item"], "У поточному білді немає слота для цього предмета.", "same")
+        return message_card(result["item"], t("У поточному білді немає слота для цього предмета."), "same")
     rows = []
     best = result["options"][0]
     for option in shown_options(result["options"]):
         rows.append({
-            "slot": slot_label(option["slot"]), "replaces": option["replaces"] or "порожній слот",
-            "verdict": option["verdict"], "label": LABELS[option["verdict"]],
+            "slot": slot_label(option["slot"]), "replaces": option["replaces"],
+            "verdict": option["verdict"], "label": t(LABELS[option["verdict"]]),
             "dps": option["dps_pct"], "ehp": option["ehp_pct"], "warnings": option["warnings"][:3],
             "best": option is best, "set": weapon_set(option["slot"]),
         })
-    note = f"Білд збережено: {age_text((now or time.time()) - build_time)}"
+    note = t("Білд збережено: {age}", age=age_text((now or time.time()) - build_time))
     if result.get("activation"):
-        note = "Це після активації: дивись детальну картку. " + note
+        note = t("Це після активації: дивись детальну картку. ") + note
     elif result["type"].startswith(APPROXIMATE_TYPES):
-        note = "Оцінка приблизна для цього типу. " + note
+        note = t("Оцінка приблизна для цього типу. ") + note
     return {"title": result["item"], "rows": rows, "note": note, "tone": best["verdict"]}
 
 
@@ -283,7 +284,7 @@ def build_extended_card(result, build_time, now=None):
     activation = result.get("activation")
     target = activation or best["after"]
     headline = next(row for row in base["rows"] if row["best"])
-    subtitle = "Якщо активувати цей предмет" if activation else f"{slot_label(best['slot'])} · {best['replaces'] or 'порожній слот'}"
+    subtitle = t("Якщо активувати цей предмет") if activation else f"{slot_label(best['slot'])} · {best['replaces'] or t('порожній слот')}"
     others = [
         f"{row['slot']}: {short_verdict(row['label'])}  DPS {row['dps']:+.1f}%  EHP {row['ehp']:+.1f}%"
         for row in base["rows"] if row is not headline
@@ -294,7 +295,7 @@ def build_extended_card(result, build_time, now=None):
         "headline": headline, "others": others, "effects": effects,
         "warnings": headline["warnings"], "unsupported": result.get("unsupported", [])[:4],
         "unsupported_more": max(0, len(result.get("unsupported", [])) - 4),
-        "note": base["note"].replace("Це після активації: дивись детальну картку. ", ""), "tone": headline["verdict"],
+        "note": base["note"].replace(t("Це після активації: дивись детальну картку. "), ""), "tone": headline["verdict"],
     }
 
 
@@ -429,7 +430,7 @@ class Engine:
         slot = next((name for name in slots if self.game == "poe2" or weapon_set(name) < 2), slots[0])
         advice = craft_advice(self.comparator, english, slot, self.profile, bool(title), lines)
         if not advice:
-            return message_card("Не порівнюється", "Цей предмет не можна вдягнути або PoB його не знає.")
+            return message_card(t("Не порівнюється"), t("Цей предмет не можна вдягнути або PoB його не знає."))
         return craft_card(title or result["item"], item_rarity(english), advice, text, slot_label(slot))
 
     def candidate_for(self, text):
@@ -441,12 +442,12 @@ class Engine:
         if title and "error" not in result:
             result["item"] = title
         if "error" in result:
-            return None, message_card("Не порівнюється", "Цей предмет не можна вдягнути або PoB його не знає.")
+            return None, message_card(t("Не порівнюється"), t("Цей предмет не можна вдягнути або PoB його не знає."))
         if not result["options"]:
-            return None, message_card(result["item"], "У поточному білді немає слота для цього предмета.", "same")
+            return None, message_card(result["item"], t("У поточному білді немає слота для цього предмета."), "same")
         options = [{
             "slot": option["slot"], "replaces": option["replaces"], "verdict": option["verdict"],
-            "label": LABELS[option["verdict"]], "dps": option["dps_pct"], "ehp": option["ehp_pct"],
+            "label": t(LABELS[option["verdict"]]), "dps": option["dps_pct"], "ehp": option["ehp_pct"],
             "warnings": option["warnings"][:2],
         } for option in sorted(result["options"], key=lambda o: weapon_set(o["slot"]))]
         for option in options:
@@ -478,7 +479,7 @@ class Engine:
 
     def with_reminder(self, card):
         if self.entries:
-            card["note"] = f"Змін поза PoB: {len(self.entries)}. {card['note']}"
+            card["note"] = t("Змін поза PoB: {count}.", count=len(self.entries)) + " " + card["note"]
         text = self.log.stale_text() if self.log else None
         if text:
             card["note"] = f"{text}\n{card['note']}"
@@ -499,7 +500,7 @@ class Engine:
                 return card
         except Exception as error:  # A single bad item must not stop the overlay.
             print(f"map error: {error}", flush=True)
-            return message_card("Помилка розрахунку", "Цю мапу не вдалося прочитати.", "worse")
+            return message_card(t("Помилка розрахунку"), t("Цю мапу не вдалося прочитати."), "worse")
         status, text, missed, title = self.prepare(text)
         if status != "ok":
             return status_card(status)
@@ -514,11 +515,11 @@ class Engine:
             if "error" not in result and result["options"]:
                 card["rarity"] = item_rarity(text)
             if missed:
-                card["note"] = f"Не перекладено рядків: {len(missed)}, вони не враховані. {card['note']}"
+                card["note"] = t("Не перекладено рядків: {count}, вони не враховані", count=len(missed)) + ". " + card["note"]
             return self.with_reminder(card)
         except Exception as error:  # A single bad item must not stop the overlay.
             print(f"compare error: {error}", flush=True)
-            return message_card("Помилка розрахунку", "Цей предмет не вдалося порахувати.", "worse")
+            return message_card(t("Помилка розрахунку"), t("Цей предмет не вдалося порахувати."), "worse")
 
 
 def cursor_position():
@@ -530,12 +531,12 @@ def cursor_position():
 def run_gear_command(engine, command, events):
     kind = command[0]
     if engine.path is None:
-        events.put(("gear_message", "Спершу збережи білд у PoB"))
+        events.put(("gear_message", t("Спершу збережи білд у PoB")))
         return
     try:
         if kind == "equip":
             if not engine.equip(command[1], command[2], command[3] if len(command) > 3 else None):
-                events.put(("gear_message", "Цю річ не вдалося вдягнути в цей слот"))
+                events.put(("gear_message", t("Цю річ не вдалося вдягнути в цей слот")))
         elif kind == "undo":
             engine.undo(command[1])
         elif kind == "undo_last":
@@ -550,7 +551,7 @@ def run_gear_command(engine, command, events):
         print(f"gear error: {error}", flush=True)
         if kind == "upgrades":
             events.put(("upgrades", ([], engine.level, True)))
-        events.put(("gear_message", "Не вдалося застосувати зміну"))
+        events.put(("gear_message", t("Не вдалося застосувати зміну")))
 
 
 def price_card(book, entries, hovered=None):
@@ -560,24 +561,24 @@ def price_card(book, entries, hovered=None):
     more = len(entries) - len(rows)
     note = source_note(book)
     if more > 0:
-        note = f"і ще {more}. " + note
+        note = t("і ще {count}", count=more) + ". " + note
     if any(entry["unsure"] or entry["thin"] for entry in entries + ([hovered] if hovered else [])):
-        note = "≈: мало угод або текст прочитано невпевнено. " + note
+        note = t("≈: мало угод або текст прочитано невпевнено. ") + note
     single = None
     if hovered:
         count = hovered["count"]
         each = f" ({count} × {book.format(hovered['value'])})" if count > 1 else ""
         single = {"title": hovered["title"], "price": book.price_label(hovered) + each}
         if hovered.get("trend"):
-            note = f"За 7 днів: {hovered['trend'][0]:+.0f}%. {note}"
+            note = t("За 7 днів: {change}%.", change=f"{hovered['trend'][0]:+.0f}") + " " + note
     return {"prices": rows, "hovered": single, "note": note, "tone": "same",
-            "title": "На екрані, від найдорожчого" if len(rows) > 1 else "На екрані"}
+            "title": t("На екрані, від найдорожчого") if len(rows) > 1 else t("На екрані")}
 
 
 def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     """One F7 press: one Ctrl+C for the hovered item and one look at the game window."""
     if not store.book:
-        return message_card("Цін ще немає", f"Не вдалося завантажити: {store.error or 'зачекай кілька секунд'}"), [], None
+        return message_card(t("Цін ще немає"), t("Не вдалося завантажити: {error}", error=store.error) if store.error else t("Зачекай кілька секунд.")), [], None
     hovered = store.book.for_item_text(copy())
     box = area()
     try:
@@ -585,11 +586,11 @@ def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     except (OSError, ValueError) as error:
         print(f"screen read error: {error}", flush=True)
         if not hovered:
-            return message_card("Екран не прочитано", str(error), "worse"), [], None
+            return message_card(t("Екран не прочитано"), str(error), "worse"), [], None
         entries = []
     if not entries and not hovered:
-        return message_card("Знайомих назв не видно", "Відкрий вікно з назвами нагород або наведи курсор на предмет "
-                                                     "і натисни F7 ще раз."), [], None
+        return message_card(t("Знайомих назв не видно"), t("Відкрий вікно з назвами нагород або наведи курсор на предмет "
+                                                     "і натисни F7 ще раз.")), [], None
     return price_card(store.book, entries, hovered), entries, box
 
 
@@ -600,7 +601,7 @@ def price_check(store, text, game):
     if entry and (not item or not (item["category"] or item["name"])):
         return price_card(store.book, [], entry), None
     if not item:
-        return message_card("Предмет не знайдено", "Наведи курсор на річ і натисни клавішу ще раз.", "same"), None
+        return message_card(t("Предмет не знайдено"), t("Наведи курсор на річ і натисни клавішу ще раз."), "same"), None
     price = store.book.price_label(entry) if entry and item["name"] else None
     return None, (item, store.book.league if store.book else None, price, source_note(store.book) if price else "")
 
@@ -681,7 +682,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                             card, found = price_check(store, copy_hovered_item(), game)
                         except Exception as error:  # A single bad item must not stop the overlay.
                             print(f"price check error: {error}", flush=True)
-                            card, found = message_card("Помилка оцінки", "Цей предмет не вдалося прочитати.", "worse"), None
+                            card, found = message_card(t("Помилка оцінки"), t("Цей предмет не вдалося прочитати."), "worse"), None
                         events.put(("trade", found) if found else ("card", (card, x, y)))
                         continue
                     if message.wParam == 7:
@@ -692,26 +693,26 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         elif classify_item_text(text) == "empty":
                             events.put(("card", (status_card("empty"), x, y)))
                         else:
-                            events.put(("card", (message_card("Ціни цього предмета немає",
-                                                              "Додай його вручну у вкладці «Фарм»."), x, y)))
+                            events.put(("card", (message_card(t("Ціни цього предмета немає"),
+                                                              t("Додай його вручну у вкладці «Фарм».")), x, y)))
                         continue
                     if message.wParam == 8:
                         events.put(("notes", foreground_area()))
                         continue
                     if engine.path is None:
-                        card = message_card("Немає білду", "Імпортуй персонажа в Path of Building і натисни Save.")
+                        card = message_card(t("Немає білду"), t("Імпортуй персонажа в Path of Building і натисни Save."))
                     elif message.wParam == 3:
                         try:
                             candidate, card = engine.candidate_for(copy_hovered_item())
                         except Exception as error:  # A single bad item must not stop the overlay.
                             print(f"compare error: {error}", flush=True)
-                            card = message_card("Помилка розрахунку", "Цей предмет не вдалося порахувати.", "worse")
+                            card = message_card(t("Помилка розрахунку"), t("Цей предмет не вдалося порахувати."), "worse")
                     elif message.wParam == 6:
                         try:
                             card = engine.craft_card_for(copy_hovered_item())
                         except Exception as error:  # A single bad item must not stop the overlay.
                             print(f"craft error: {error}", flush=True)
-                            card = message_card("Помилка розрахунку", "Цей предмет не вдалося порахувати.", "worse")
+                            card = message_card(t("Помилка розрахунку"), t("Цей предмет не вдалося порахувати."), "worse")
                     else:
                         card = engine.card_for(copy_hovered_item(), extended)
                     if candidate:
@@ -721,7 +722,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         events.put(("card", (card, x, y)))
             time.sleep(0.02)
     except Exception as error:
-        events.put(("fatal", f"Не вдалося запустити: {error}"))
+        events.put(("fatal", t("Не вдалося запустити: {error}", error=error)))
     finally:
         reader.close()
         if registered:
@@ -834,6 +835,7 @@ def main():
             settings.set_key(action, key)
     if args.profile:
         settings.profile = args.profile
+    set_language(settings.language)
     C.windll.user32.SetProcessDPIAware()
     overlay = Overlay(settings)
     events, commands, stop = queue.Queue(), queue.Queue(), threading.Event()
@@ -847,13 +849,21 @@ def main():
         try:
             subprocess.Popen([str(game.pob_dir / game.pob_exe)], cwd=game.pob_dir)
         except OSError as error:
-            window.gear.set_message(f"Не вдалося відкрити PoB: {error}", WARN)
+            window.gear.set_message(t("Не вдалося відкрити PoB: {error}", error=error), WARN)
+
+    language = [settings.language]
 
     def settings_changed():
         try:
             settings.save()
         except OSError as error:
             print(f"settings not saved: {error}", flush=True)
+        if settings.language != language[0]:
+            language[0] = settings.language
+            farm.save()
+            window.options.ask_restart()
+            print("LANGUAGE", flush=True)  # The launcher starts the overlay again in the new language.
+            return
         overlay.apply(settings)
         commands.put(("settings", settings.codes(), settings.profile))
 
@@ -882,10 +892,10 @@ def main():
     if args.parent_pid:
         threading.Thread(target=read_launcher_commands, args=(events,), daemon=True).start()
     print("This product isn't affiliated with or endorsed by Grinding Gear Games in any way.", flush=True)
-    print("Програма читає буфер обміну один раз на натискання клавіші.", flush=True)
+    print("The clipboard is read once per key press.", flush=True)
     if not args.no_log:
-        print("Лог Client.txt читається лише для нагадування про застарілі дані (вимкнути: --no-log).", flush=True)
-    print(f"Гра: {game.name}. Завантаження білду...", flush=True)
+        print("Client.txt is read only to remind about outdated data (turn off: --no-log).", flush=True)
+    print(f"Game: {game.name}. Loading the build...", flush=True)
 
     def tick():
         try:
@@ -908,13 +918,13 @@ def main():
                                   "hovered": {"title": f"+ {entry['title']}{count}",
                                               "price": store.book.price_label(entry)}}, x, y)
                 elif kind == "ready":
-                    print(f"Готово ({game.name}): {value}. Наведи курсор на річ у грі: {settings.keys['compare']} коротко, "
-                          f"{settings.keys['details']} детально, {settings.keys['equip']} вдягнути, "
-                          f"{settings.keys['prices']} ціни, {settings.keys['trade']} оцінити річ.", flush=True)
+                    print(f"BUILD {value}", flush=True)
+                    keys = [f"{settings.keys[action]} {t(text)}" for action, text in KEY_HINTS[:5]]
+                    print("READY " + t("Наведи курсор на річ у грі: {keys}.", keys=", ".join(keys)), flush=True)
                 elif kind == "gear_state":
                     panel.update_state(value)
                     window.upgrades.set_ready(bool(value))
-                    panel.set_message("Файл PoB не змінюється")
+                    panel.set_message(t("Файл PoB не змінюється"))
                 elif kind == "gear_candidate":
                     overlay.hide()
                     panel.show_candidate(value)
@@ -947,7 +957,7 @@ def main():
                 elif kind == "need_build":
                     print("NEED_BUILD", flush=True)
                 elif kind == "reloaded":
-                    print(f"Білд оновлено: {value}", flush=True)
+                    print(f"RELOADED {value}", flush=True)
                 elif kind == "fatal":
                     print(value, flush=True)
                     overlay.root.destroy()

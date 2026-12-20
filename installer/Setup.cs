@@ -68,12 +68,12 @@ static class Installer
 
     public static void Install(string folder, Action<int> progress)
     {
-        if (IsRunning()) throw new InvalidOperationException("Спочатку закрий програму через значок у треї.");
+        if (IsRunning()) throw new InvalidOperationException(Lang.T("Спочатку закрий програму через значок у треї.", "Close the program from its tray icon first.", "Сначала закрой программу через значок в трее."));
         string dest = Path.GetFullPath(folder).TrimEnd('\\');
-        if (Path.GetPathRoot(dest).TrimEnd('\\') == dest) throw new InvalidOperationException("Вибери папку, а не корінь диска.");
+        if (Path.GetPathRoot(dest).TrimEnd('\\') == dest) throw new InvalidOperationException(Lang.T("Вибери папку, а не корінь диска.", "Choose a folder, not the root of a drive.", "Выбери папку, а не корень диска."));
         string marker = Path.Combine(dest, SetupProgram.ExeName);
         if (Directory.Exists(dest) && !File.Exists(marker) && Directory.EnumerateFileSystemEntries(dest).Any())
-            throw new InvalidOperationException("Ця папка вже містить інші файли. Вибери порожню або нову папку.");
+            throw new InvalidOperationException(Lang.T("Ця папка вже містить інші файли. Вибери порожню або нову папку.", "This folder already has other files. Choose an empty or a new folder.", "В этой папке уже есть другие файлы. Выбери пустую или новую папку."));
         Directory.CreateDirectory(dest);
         if (File.Exists(marker))
         {
@@ -91,7 +91,7 @@ static class Installer
             {
                 string path = Path.GetFullPath(Path.Combine(dest, entry.FullName.Replace('/', '\\')));
                 if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Пошкоджений інсталятор.");
+                    throw new InvalidDataException(Lang.T("Пошкоджений інсталятор.", "The installer is damaged.", "Установщик повреждён."));
                 if (entry.Name.Length == 0) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 using (Stream input = entry.Open())
@@ -154,7 +154,7 @@ sealed class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "Встановлення " + SetupProgram.AppName;
+        Text = Lang.T("Встановлення ", "Install ", "Установка ") + SetupProgram.AppName;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -165,20 +165,20 @@ sealed class SetupForm : Form
         Font = new Font("Segoe UI", 9F);
 
         Label title = new Label { Text = SetupProgram.AppName, Font = new Font("Segoe UI", 15F, FontStyle.Bold), Location = new Point(18, 14), AutoSize = true };
-        Label about = new Label { Text = "Порівняння предметів Path of Exile 1. Python і Path of Building уже всередині, окремо нічого встановлювати не треба.", Location = new Point(20, 52), Size = new Size(520, 38) };
-        Label where = new Label { Text = "Папка встановлення:", Location = new Point(20, 96), AutoSize = true };
+        Label about = new Label { Text = Lang.T("Порівняння предметів Path of Exile 1 і 2. Python і Path of Building уже всередині, окремо нічого встановлювати не треба.", "Item comparison for Path of Exile 1 and 2. Python and Path of Building are inside, nothing else is needed.", "Сравнение предметов Path of Exile 1 и 2. Python и Path of Building уже внутри, отдельно ничего устанавливать не нужно."), Location = new Point(20, 52), Size = new Size(520, 38) };
+        Label where = new Label { Text = Lang.T("Папка встановлення:", "Install folder:", "Папка установки:"), Location = new Point(20, 96), AutoSize = true };
         folder.Location = new Point(20, 118);
         folder.Size = new Size(430, 24);
         folder.Text = Installer.DefaultFolder();
-        browse.Text = "Огляд...";
+        browse.Text = Lang.T("Огляд...", "Browse...", "Обзор...");
         browse.Location = new Point(458, 116);
         browse.Size = new Size(82, 28);
         browse.Click += delegate { ChooseFolder(); };
-        desktop.Text = "Створити ярлик на робочому столі";
+        desktop.Text = Lang.T("Створити ярлик на робочому столі", "Create a desktop shortcut", "Создать ярлык на рабочем столе");
         desktop.Checked = true;
         desktop.Location = new Point(20, 152);
         desktop.AutoSize = true;
-        launch.Text = "Запустити після встановлення";
+        launch.Text = Lang.T("Запустити після встановлення", "Start after installing", "Запустить после установки");
         launch.Checked = true;
         launch.Location = new Point(20, 176);
         launch.AutoSize = true;
@@ -187,11 +187,11 @@ sealed class SetupForm : Form
         state.Location = new Point(20, 230);
         state.Size = new Size(520, 20);
         Label legal = new Label { Text = SetupProgram.Disclaimer, ForeColor = SystemColors.GrayText, Location = new Point(20, 254), Size = new Size(520, 20) };
-        install.Text = "Встановити";
+        install.Text = Lang.T("Встановити", "Install", "Установить");
         install.Location = new Point(344, 284);
         install.Size = new Size(104, 32);
         install.Click += delegate { StartInstall(); };
-        close.Text = "Закрити";
+        close.Text = Lang.T("Закрити", "Close", "Закрыть");
         close.Location = new Point(456, 284);
         close.Size = new Size(84, 32);
         close.Click += delegate { Close(); };
@@ -204,7 +204,7 @@ sealed class SetupForm : Form
     {
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
-            dialog.Description = "Вибери батьківську папку. Усередині буде створено папку " + SetupProgram.AppName + ".";
+            dialog.Description = Lang.T("Вибери батьківську папку. Усередині буде створено папку ", "Choose the parent folder. Inside it this folder will be created: ", "Выбери родительскую папку. Внутри будет создана папка ") + SetupProgram.AppName + ".";
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 folder.Text = Path.Combine(dialog.SelectedPath, SetupProgram.AppName);
         }
@@ -222,14 +222,14 @@ sealed class SetupForm : Form
         bool addDesktop = desktop.Checked;
         bool runAfter = launch.Checked;
         SetBusy(true);
-        state.Text = "Встановлення...";
+        state.Text = Lang.T("Встановлення...", "Installing...", "Установка...");
         Thread thread = new Thread(delegate()
         {
             try
             {
                 Installer.Install(dest, delegate(int percent)
                 {
-                    BeginInvoke((MethodInvoker)delegate { bar.Value = percent; state.Text = "Встановлення: " + percent + "%"; });
+                    BeginInvoke((MethodInvoker)delegate { bar.Value = percent; state.Text = Lang.T("Встановлення: ", "Installing: ", "Установка: ") + percent + "%"; });
                 });
                 Installer.Register(dest, addDesktop);
                 BeginInvoke((MethodInvoker)delegate { Finish(dest, runAfter); });
@@ -239,7 +239,7 @@ sealed class SetupForm : Form
                 BeginInvoke((MethodInvoker)delegate
                 {
                     SetBusy(false);
-                    state.Text = "Не встановлено.";
+                    state.Text = Lang.T("Не встановлено.", "Not installed.", "Не установлено.");
                     MessageBox.Show(this, error.Message, SetupProgram.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 });
             }
@@ -253,7 +253,7 @@ sealed class SetupForm : Form
     {
         SetBusy(false);
         bar.Value = 100;
-        state.Text = "Готово.";
+        state.Text = Lang.T("Готово.", "Done.", "Готово.");
         install.Enabled = false;
         if (runAfter)
         {

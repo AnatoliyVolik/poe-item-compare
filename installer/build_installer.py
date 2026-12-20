@@ -65,7 +65,7 @@ def compile_exe(source, output, icon):
         f"/out:{output}", f"/win32icon:{icon}", f"/win32manifest:{INSTALLER / 'app.manifest'}",
         "/r:System.dll", "/r:System.Core.dll", "/r:Microsoft.CSharp.dll", "/r:System.Drawing.dll",
         "/r:System.Windows.Forms.dll", f"/r:{FRAMEWORK / 'System.IO.Compression.dll'}", str(source),
-        str(INSTALLER / "Version.cs"),
+        str(INSTALLER / "Version.cs"), str(INSTALLER / "Lang.cs"),
     ]
     result = subprocess.run(command, capture_output=True, text=True, encoding="mbcs", errors="replace")
     if result.returncode:
@@ -115,6 +115,8 @@ def source_files():
     for path in sorted((ROOT / "src").iterdir()):
         if path.suffix in (".py", ".lua"):
             yield path, f"app/src/{path.name}"
+    for path in sorted((ROOT / "src" / "lang").glob("*.json")):
+        yield path, f"app/src/lang/{path.name}"
 
 
 def runtime_files():

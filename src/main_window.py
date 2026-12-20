@@ -3,10 +3,11 @@ import tkinter as tk
 from tkinter import ttk
 
 from card_view import CardView
-from games import GAMES
+from games import GAMES, slot_label
 from farm import FarmLog
 from farm_panel import FarmPanel
 from gear_panel import GearPanel
+from i18n import LANGUAGES, t
 from map_panel import MapPanel
 from maps import MapRules
 from notes import Notes, NotesPanel
@@ -30,12 +31,15 @@ KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірш�
              ("craft", "Що скрафтити", "Які властивості дадуть цій речі найбільше"),
              ("farm", "Додати у фарм", "Рахує здобич і прибуток за годину"),
              ("notes", "Показати нотатку", "Твій текст поверх гри; ще раз: сховати"))
-SAMPLE = {
-    "title": "Печать бури, Кольцо с сапфиром", "rarity": "RARE", "tone": "better",
-    "note": "Так виглядатиме картка в грі",
-    "rows": [{"slot": "Кільце 1", "replaces": "Golem Nail, Coral Ring", "verdict": "better", "label": "КРАЩЕ",
-              "dps": 12.4, "ehp": -0.2, "warnings": [], "best": True, "set": 0}],
-}
+
+
+def sample():
+    """The card shown in the settings."""
+    return {
+        "title": "Storm Mark, Sapphire Ring", "rarity": "RARE", "tone": "better", "note": t("Так виглядатиме картка в грі"),
+        "rows": [{"slot": slot_label("Ring 1"), "replaces": "Golem Nail, Coral Ring", "verdict": "better",
+                  "label": t("КРАЩЕ"), "dps": 12.4, "ehp": -0.2, "warnings": [], "best": True, "set": 0}],
+    }
 
 
 class SettingsPanel(tk.Frame):
@@ -47,7 +51,7 @@ class SettingsPanel(tk.Frame):
         self.area.pack(fill="both", expand=True, padx=(px(20), px(6)))
         body = self.area.body
 
-        self.section(body, "Клавіші")
+        self.section(body, t("Клавіші"))
         grid = tk.Frame(body, bg=BG)
         grid.pack(anchor="w")
         self.choosers = {}
@@ -57,11 +61,12 @@ class SettingsPanel(tk.Frame):
             chooser.grid(row=row, column=0, pady=px(4))
             chooser.bind("<<ComboboxSelected>>", lambda _, action=action: self.pick_key(action))
             self.choosers[action] = chooser
-            label(grid, fonts, title, size=14).grid(row=row, column=1, sticky="w", padx=(px(14), px(20)))
-            label(grid, fonts, text, MUTED).grid(row=row, column=2, sticky="w")
+            label(grid, fonts, t(title), size=14).grid(row=row, column=1, sticky="w", padx=(px(14), px(20)))
+            label(grid, fonts, t(text), MUTED).grid(row=row, column=2, sticky="w")
         self.busy = label(body, fonts, "", WARN, 13, wrap=680)
         self.busy.pack(anchor="w")
 
+        self.choice(body, "Мова / Language", "language", LANGUAGES)
         self.choice(body, "Що для тебе важливіше", "profile",
                     (("balanced", "Порівну"), ("dps", "Шкода"), ("defence", "Виживання")),
                     "Визначає, який слот показати першим")
@@ -78,11 +83,11 @@ class SettingsPanel(tk.Frame):
         label(parent, self.fonts, title, GOLD, 14, bold=True).pack(anchor="w", pady=(px(18), px(6)))
 
     def choice(self, parent, title, name, options, text=""):
-        self.section(parent, title)
-        Choice(parent, self.fonts, options, getattr(self.settings, name),
+        self.section(parent, t(title))
+        Choice(parent, self.fonts, [(key, t(option)) for key, option in options], getattr(self.settings, name),
                lambda value: self.pick(name, value)).pack(anchor="w")
         if text:
-            label(parent, self.fonts, text, MUTED).pack(anchor="w", pady=(self.fonts.px(5), 0))
+            label(parent, self.fonts, t(text), MUTED).pack(anchor="w", pady=(self.fonts.px(5), 0))
 
     def pick(self, name, value):
         setattr(self.settings, name, value)
@@ -100,10 +105,13 @@ class SettingsPanel(tk.Frame):
         for action, chooser in self.choosers.items():
             chooser.set(self.settings.keys[action])
         self.view.set_scale(screen_scale(self) * self.settings.scale / 100)
-        self.view.draw(SAMPLE)
+        self.view.draw(sample())
+
+    def ask_restart(self):
+        self.busy.configure(text=t("Нова мова з'явиться після перезапуску програми."))
 
     def show_busy(self, keys):
-        self.busy.configure(text=f"{', '.join(keys)}: клавішу вже зайняла інша програма. Вибери іншу." if keys else "")
+        self.busy.configure(text=t("{keys}: клавішу вже зайняла інша програма. Вибери іншу.", keys=", ".join(keys)) if keys else "")
 
 
 class MainWindow:
@@ -128,7 +136,7 @@ class MainWindow:
         for key, text in TABS:
             holder = tk.Frame(bar, bg=PANEL)
             holder.pack(side="left")
-            tab = tk.Label(holder, text=text, bg=PANEL, font=self.fonts.get(14), padx=px(12), pady=px(9),
+            tab = tk.Label(holder, text=t(text), bg=PANEL, font=self.fonts.get(14), padx=px(12), pady=px(9),
                            cursor="hand2", takefocus=1, bd=0, highlightthickness=1, highlightbackground=PANEL,
                            highlightcolor=FG)
             tab.pack()
@@ -165,14 +173,14 @@ class MainWindow:
         px = self.fonts.px
         for child in self.hints.winfo_children():
             child.destroy()
-        label(self.hints, self.fonts, "У грі:", MUTED, 12).pack(side="left", padx=(0, px(10)))
+        label(self.hints, self.fonts, t("У грі:"), MUTED, 12).pack(side="left", padx=(0, px(10)))
         self.trade.set_key(self.settings.keys["trade"])
         self.maps.set_key(self.settings.keys["compare"])
         self.farm.set_key(self.settings.keys["farm"])
         self.notes.set_key(self.settings.keys["notes"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
-            label(self.hints, self.fonts, text, FG, 12).pack(side="left", padx=(px(5), px(16)))
+            label(self.hints, self.fonts, t(text), FG, 12).pack(side="left", padx=(px(5), px(16)))
 
     def wheel(self, event):
         # Lists of open drop-downs send their wheel events here too, with a path instead of a widget.

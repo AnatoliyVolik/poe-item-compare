@@ -2,6 +2,7 @@
 import tkinter as tk
 import webbrowser
 
+from i18n import t
 from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, RARITY, WARN, Button, Check, ScrollArea, field, label,
                    split_name)
 from trade import default_matches, search_url
@@ -19,9 +20,9 @@ class TradePanel(tk.Frame):
         px = fonts.px
 
         self.foot = tk.Frame(self, bg=BG, padx=px(20), pady=px(12))
-        self.find = Button(self.foot, fonts, "Знайти на торговому сайті", self.search, "main")
+        self.find = Button(self.foot, fonts, t("Знайти на торговому сайті"), self.search, "main")
         self.find.pack(side="left")
-        label(self.foot, fonts, "Відкриє офіційний сайт GGG у твоєму браузері з уже заповненим пошуком",
+        label(self.foot, fonts, t("Відкриє офіційний сайт GGG у твоєму браузері з уже заповненим пошуком"),
               MUTED, 12, wrap=380).pack(side="left", padx=(px(14), 0))
         self.area = ScrollArea(self, fonts)
         self.area.pack(fill="both", expand=True, padx=(px(20), px(6)))
@@ -50,10 +51,10 @@ class TradePanel(tk.Frame):
             child.destroy()
         if not self.item:
             self.foot.pack_forget()
-            self.label(self.body, "Скільки коштує річ?", size=20, name=True).pack(anchor="w", pady=(px(14), px(6)))
-            self.label(self.body, f"Наведи курсор на предмет у грі й натисни {self.key}.", size=14).pack(anchor="w")
-            self.label(self.body, "Унікальні речі отримають ціну одразу. Для рідкісних програма складе пошук "
-                                  "схожих за властивостями.", MUTED, 13, wrap=640).pack(anchor="w", pady=(px(6), 0))
+            self.label(self.body, t("Скільки коштує річ?"), size=20, name=True).pack(anchor="w", pady=(px(14), px(6)))
+            self.label(self.body, t("Наведи курсор на предмет у грі й натисни {key}.", key=self.key), size=14).pack(anchor="w")
+            self.label(self.body, t("Унікальні речі отримають ціну одразу. Для рідкісних програма складе пошук "
+                                  "схожих за властивостями."), MUTED, 13, wrap=640).pack(anchor="w", pady=(px(6), 0))
             return
         self.foot.pack(side="bottom", fill="x", before=self.area)
         item = self.item
@@ -68,23 +69,23 @@ class TradePanel(tk.Frame):
             self.label(box, self.price, GOLD, 22, bold=True).pack(side="left")
             self.label(box, self.note, MUTED, 12, wrap=480).pack(side="left", padx=(px(14), 0))
         if not self.league:
-            self.label(self.body, "Ліга ще невідома: ціни не завантажено. Спробуй за хвилину.", WARN).pack(
+            self.label(self.body, t("Ліга ще невідома: ціни не завантажено. Спробуй за хвилину."), WARN).pack(
                 anchor="w", pady=(px(10), 0))
         self.find.enable(bool(self.league))
         if item["rows"]:
             self.render_rows()
         if item["missed"]:
-            self.label(self.body, f"Не розпізнано: {'; '.join(item['missed'][:4])}", WARN, 12, wrap=680).pack(
+            self.label(self.body, t("Не розпізнано: {lines}", lines="; ".join(item["missed"][:4])), WARN, 12, wrap=680).pack(
                 anchor="w", pady=(px(10), 0))
         if not item["name"] and item["category"]:
             line = tk.Frame(self.body, bg=BG)
             line.pack(anchor="w", pady=(px(14), px(14)))
             Check(line, self.fonts, self.same_base, self.set_base).pack(side="left")
-            self.label(line, f"Лише база «{item['base']}»").pack(side="left", padx=(px(10), 0))
+            self.label(line, t("Лише база «{base}»", base=item["base"])).pack(side="left", padx=(px(10), 0))
 
     def render_rows(self):
         px = self.fonts.px
-        self.label(self.body, "Шукати з такими властивостями", GOLD, 14, bold=True).pack(
+        self.label(self.body, t("Шукати з такими властивостями"), GOLD, 14, bold=True).pack(
             anchor="w", pady=(px(16), px(4)))
         grid = tk.Frame(self.body, bg=BG)
         grid.pack(fill="x", padx=(0, px(8)))
@@ -92,25 +93,25 @@ class TradePanel(tk.Frame):
         for index, row in enumerate(self.item["rows"]):
             Check(grid, self.fonts, row["on"], lambda on, row=row: self.toggle(row, on)).grid(
                 row=index, column=0, pady=px(4))
-            text = row["text"] + (f"  ({KINDS[row['kind']]})" if row["kind"] in KINDS else "")
+            text = row["text"] + (f"  ({t(KINDS[row['kind']])})" if row["kind"] in KINDS else "")
             self.label(grid, text, FG if row["on"] else MUTED, wrap=500).grid(
                 row=index, column=1, sticky="w", padx=px(10))
             if row["limit"] and row["limit"][0] != "option":
-                self.label(grid, "від" if row["limit"][0] == "min" else "до", MUTED, 12).grid(row=index, column=2)
+                self.label(grid, t("від") if row["limit"][0] == "min" else t("до"), MUTED, 12).grid(row=index, column=2)
                 self.number(grid, row).grid(row=index, column=3, padx=(px(8), 0))
         count = sum(row["on"] for row in self.item["rows"] if "prop" not in row)
         if count > 1:
             self.matches = max(1, min(self.matches, count))
             line = tk.Frame(self.body, bg=BG)
             line.pack(anchor="w", pady=(px(12), 0))
-            self.label(line, "Має збігтися щонайменше").pack(side="left", padx=(0, px(10)))
+            self.label(line, t("Має збігтися щонайменше")).pack(side="left", padx=(0, px(10)))
             for text, step in (("−", -1), (None, 0), ("+", 1)):
                 if text:
                     button = Button(line, self.fonts, text, lambda step=step: self.step(step), padx=px(10), pady=px(2))
                     button.enable(1 <= self.matches + step <= count)
                     button.pack(side="left")
                 else:
-                    self.label(line, f"{self.matches} з {count}", bold=True).pack(side="left", padx=px(10))
+                    self.label(line, t("{some} з {count}", some=self.matches, count=count), bold=True).pack(side="left", padx=px(10))
 
     def number(self, parent, row):
         value = tk.StringVar(self, value=f"{row['limit'][1]:g}")
