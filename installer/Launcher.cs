@@ -63,7 +63,10 @@ sealed class Tray : ApplicationContext
     readonly string logPath = Path.Combine(Program.BaseDir, "overlay.log");
     readonly string gamePath = Path.Combine(Program.BaseDir, "game.txt");
     readonly ToolStripMenuItem updateItem = new ToolStripMenuItem(Lang.T("Доступне оновлення", "Update available", "Доступно обновление"));
-    bool balloonOpensReleases;
+    readonly string updateDir = Path.Combine(Program.BaseDir, "update");
+    bool balloonOpensUpdate;
+    UpdateOffer offer;
+    bool downloading;
     readonly ToolStripMenuItem poe1Item = new ToolStripMenuItem("PoE 1");
     readonly ToolStripMenuItem poe2Item = new ToolStripMenuItem("PoE 2");
     string game = "poe1";
@@ -97,7 +100,7 @@ sealed class Tray : ApplicationContext
         GC.KeepAlive(handle);
         status.Enabled = false;
         updateItem.Visible = false;
-        updateItem.Click += delegate { OpenReleases(); };
+        updateItem.Click += delegate { StartUpdate(); };
         poe1Item.Click += delegate { SwitchGame("poe1", false); };
         poe2Item.Click += delegate { SwitchGame("poe2", false); };
         BuildMenu();
@@ -105,13 +108,14 @@ sealed class Tray : ApplicationContext
         icon.Text = Program.AppName;
         icon.Visible = true;
         icon.DoubleClick += delegate { SendToOverlay("open_gear"); };
-        icon.BalloonTipClicked += delegate { if (balloonOpensReleases) OpenReleases(); };
+        icon.BalloonTipClicked += delegate { if (balloonOpensUpdate) StartUpdate(); };
         try
         {
             string saved = File.Exists(gamePath) ? File.ReadAllText(gamePath).Trim() : "";
             if ((saved == "poe1" || saved == "poe2") && HasPob(saved)) game = saved;
         }
         catch (IOException) { }
+        DeleteOldUpdate();
         StartOverlay();
         CheckForUpdate(false);
     }
@@ -143,73 +147,114 @@ sealed class Tray : ApplicationContext
         icon.ContextMenuStrip = menu;
     }
 
-    // One request to the public GitHub Releases API per launch (or menu click).
-    // Nothing is downloaded or installed automatically.
+    // One look at the latest release on GitHub per launch (or menu click).
+    // An update is downloaded and installed only after the user clicks it.
     void CheckForUpdate(bool manual)
     {
+        string installed = "";
+        try { installed = Components.Read(Program.BaseDir); }
+        catch (IOException) { }
         Thread worker = new Thread(delegate()
         {
-            string tag = null, error = null;
-            try { tag = LatestReleaseTag(); }
+            UpdateOffer found = null;
+            string error = null;
+            try { found = Updater.Check(installed); }
             catch (WebException exception) { error = exception.Message; }
             catch (IOException exception) { error = exception.Message; }
-            try { ui.BeginInvoke((MethodInvoker)delegate { ShowUpdateResult(tag, error, manual); }); }
-            catch (InvalidOperationException) { }
+            catch (ArgumentException exception) { error = exception.Message; }
+            OnUi(delegate { ShowUpdateResult(found, error, manual); });
         });
         worker.IsBackground = true;
         worker.Start();
     }
 
-    static string LatestReleaseTag()
+    void OnUi(MethodInvoker action)
     {
-        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-        HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest");
-        request.UserAgent = "PoE-Item-Compare/" + AppInfo.Version;
-        request.Accept = "application/vnd.github+json";
-        request.Timeout = 10000;
-        request.ReadWriteTimeout = 10000;
-        try
-        {
-            using (WebResponse response = request.GetResponse())
-            using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
-            {
-                Match match = Regex.Match(reader.ReadToEnd(), "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-                return match.Success ? match.Groups[1].Value : null;
-            }
-        }
-        catch (WebException exception)
-        {
-            HttpWebResponse response = exception.Response as HttpWebResponse;
-            if (response != null && response.StatusCode == HttpStatusCode.NotFound) return null;
-            throw;
-        }
+        try { ui.BeginInvoke(action); }
+        catch (InvalidOperationException) { }
     }
 
-    static Version ParseVersion(string tag)
+    void ShowUpdateResult(UpdateOffer found, string error, bool manual)
     {
-        Match match = Regex.Match(tag ?? "", "(\\d+(?:\\.\\d+){1,3})");
-        Version version;
-        return match.Success && Version.TryParse(match.Groups[1].Value, out version) ? version : null;
-    }
-
-    void ShowUpdateResult(string tag, string error, bool manual)
-    {
-        Version latest = ParseVersion(tag);
-        if (latest != null && latest > new Version(AppInfo.Version))
+        if (downloading) return;
+        if (found != null && found.Latest != null && found.Latest > new Version(AppInfo.Version))
         {
-            updateItem.Text = Lang.T("Доступна версія ", "New version ", "Доступна версия ") + latest + Lang.T(": завантажити", ": download", ": скачать");
+            offer = found;
+            string size = Math.Max(1, found.Size / 1048576) + Lang.T(" МБ", " MB", " МБ");
+            updateItem.Text = found.Url != null
+                ? Lang.T("Оновити до ", "Update to ", "Обновить до ") + found.Latest + " (" + size + ")"
+                : Lang.T("Доступна версія ", "New version ", "Доступна версия ") + found.Latest + Lang.T(": завантажити", ": download", ": скачать");
             updateItem.Visible = true;
-            Balloon(string.Format(Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб відкрити сторінку завантаження.",
-                "Version {0} is available (you have {1}). Click to open the download page.",
-                "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы открыть страницу загрузки."), latest, AppInfo.Version), ToolTipIcon.Info);
-            balloonOpensReleases = true;
+            Balloon(string.Format(found.Url != null
+                ? Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб оновити: {2}.",
+                    "Version {0} is available (you have {1}). Click to update: {2}.",
+                    "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы обновить: {2}.")
+                : Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб відкрити сторінку завантаження.",
+                    "Version {0} is available (you have {1}). Click to open the download page.",
+                    "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы открыть страницу загрузки."),
+                found.Latest, AppInfo.Version, size), ToolTipIcon.Info);
+            balloonOpensUpdate = true;
         }
         else if (manual)
         {
-            Balloon(error != null ? Lang.T("Не вдалося перевірити оновлення: ", "Could not check for updates: ", "Не удалось проверить обновления: ") + error
+            Balloon(error != null
+                ? Lang.T("Не вдалося перевірити оновлення: ", "Could not check for updates: ", "Не удалось проверить обновления: ") + error
                 : Lang.T("У тебе остання версія", "You have the latest version", "У тебя последняя версия") + " (" + AppInfo.Version + ").",
                 error != null ? ToolTipIcon.Warning : ToolTipIcon.Info);
         }
+    }
+
+    void StartUpdate()
+    {
+        if (offer == null || downloading) return;
+        if (offer.Url == null) { OpenReleases(); return; }
+        downloading = true;
+        balloonOpensUpdate = false;
+        updateItem.Enabled = false;
+        string path = Path.Combine(updateDir, Updater.PackageName);
+        Thread worker = new Thread(delegate()
+        {
+            string error = null;
+            try
+            {
+                Updater.Download(offer, path, delegate(int percent)
+                {
+                    OnUi(delegate { updateItem.Text = Lang.T("Завантаження: ", "Downloading: ", "Загрузка: ") + percent + "%"; });
+                });
+            }
+            catch (Exception exception) { error = exception.Message; }
+            OnUi(delegate { FinishUpdate(path, error); });
+        });
+        worker.IsBackground = true;
+        worker.Start();
+    }
+
+    void FinishUpdate(string path, string error)
+    {
+        if (error == null)
+        {
+            try
+            {
+                // The package waits until this program closes, installs itself and starts the new version.
+                Process.Start(path, "/U \"/D=" + Program.BaseDir + "\"");
+                Quit();
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception exception) { error = exception.Message; }
+        }
+        downloading = false;
+        offer.Url = null;  // The next click opens the download page instead.
+        updateItem.Enabled = true;
+        updateItem.Text = Lang.T("Відкрити сторінку завантаження", "Open the download page", "Открыть страницу загрузки");
+        Balloon(Lang.T("Не вдалося оновити: ", "Could not update: ", "Не удалось обновить: ") + error, ToolTipIcon.Warning);
+        balloonOpensUpdate = true;
+    }
+
+    void DeleteOldUpdate()
+    {
+        try { if (Directory.Exists(updateDir)) Directory.Delete(updateDir, true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     void OpenReleases()
@@ -226,7 +271,7 @@ sealed class Tray : ApplicationContext
 
     void Balloon(string text, ToolTipIcon kind)
     {
-        balloonOpensReleases = false;
+        balloonOpensUpdate = false;
         icon.ShowBalloonTip(5000, Program.AppName, text, kind);
     }
 
@@ -431,7 +476,7 @@ sealed class Tray : ApplicationContext
             "Клавіші діють лише в активному вікні гри. Одне натискання: один Ctrl+C і одне читання буфера. " +
             "Клавіша цін ще раз читає текст з вікна гри засобами Windows; знімок не зберігається і нікуди не надсилається. " +
             "Лог Client.txt читається лише для нагадування про застарілі дані.", "",
-            "При запуску програма один раз питає api.github.com, чи є новіша версія. " +
+            "При запуску програма один раз питає api.github.com, чи є новіша версія, і оновлюється лише після твого кліку. " +
             "Ціни з poe.ninja оновлюються через сховище програми на GitHub.", "", "Версія " + AppInfo.Version };
         string[] en = {
             "Item comparison for Path of Exile 1 and Path of Exile 2, calculated by Path of Building.",
@@ -444,7 +489,7 @@ sealed class Tray : ApplicationContext
             "The keys work only while the game window is active. One press: one Ctrl+C and one clipboard read. " +
             "The price key also reads the text of the game window with Windows tools; the picture is not saved or sent anywhere. " +
             "Client.txt is read only to remind you about outdated data.", "",
-            "At start the program asks api.github.com once whether there is a newer version. " +
+            "At start the program asks api.github.com once whether there is a newer version and updates only after your click. " +
             "Prices from poe.ninja come through the program's GitHub storage.", "", "Version " + AppInfo.Version };
         string[] ru = {
             "Сравнение предметов Path of Exile 1 и Path of Exile 2 через Path of Building.",
@@ -457,7 +502,7 @@ sealed class Tray : ApplicationContext
             "Клавиши действуют только в активном окне игры. Одно нажатие: один Ctrl+C и одно чтение буфера. " +
             "Клавиша цен ещё читает текст из окна игры средствами Windows; снимок не сохраняется и никуда не отправляется. " +
             "Лог Client.txt читается только для напоминания об устаревших данных.", "",
-            "При запуске программа один раз спрашивает api.github.com, есть ли новая версия. " +
+            "При запуске программа один раз спрашивает api.github.com, есть ли новая версия, и обновляется только после твоего клика. " +
             "Цены с poe.ninja обновляются через хранилище программы на GitHub.", "", "Версия " + AppInfo.Version };
         string text = Lang.T(string.Join("\n", uk), string.Join("\n", en), string.Join("\n", ru));
         MessageBox.Show(text + "\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer, Program.AppName);
@@ -540,7 +585,9 @@ static class Uninstaller
             string runtime = Path.Combine(baseDir, "runtime");
             if (Directory.Exists(app)) Directory.Delete(app, true);
             if (Directory.Exists(runtime)) Directory.Delete(runtime, true);
-            foreach (string file in new[] { "overlay.log", "game.txt" })
+            string update = Path.Combine(baseDir, "update");
+            if (Directory.Exists(update)) Directory.Delete(update, true);
+            foreach (string file in new[] { "overlay.log", "game.txt", Components.FileName })
             {
                 string path = Path.Combine(baseDir, file);
                 if (File.Exists(path)) File.Delete(path);

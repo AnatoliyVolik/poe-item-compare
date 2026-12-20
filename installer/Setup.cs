@@ -22,19 +22,20 @@ static class SetupProgram
         bool silent = args.Any(a => a.Equals("/S", StringComparison.OrdinalIgnoreCase));
         string target = args.Where(a => a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase))
             .Select(a => a.Substring(3)).FirstOrDefault();
+        if (args.Any(a => a.Equals("/U", StringComparison.OrdinalIgnoreCase)) && target != null) return Update(target);
         if (silent)
         {
             try
             {
                 string folder = target ?? Installer.DefaultFolder();
-                Installer.Install(folder, delegate(int percent) { });
+                Installer.CheckClosed();
+                Installer.Install(Application.ExecutablePath, folder, delegate(int percent) { });
                 Installer.Register(folder, false);
                 return 0;
             }
             catch (Exception error)
             {
-                try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "PoEItemCompareSetup.log"), error.ToString()); }
-                catch (IOException) { }
+                WriteLog(error);
                 return 1;
             }
         }
@@ -42,6 +43,35 @@ static class SetupProgram
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new SetupForm());
         return 0;
+    }
+
+    static void WriteLog(Exception error)
+    {
+        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "PoEItemCompareSetup.log"), error.ToString()); }
+        catch (IOException) { }
+    }
+
+    // Started by the running program: wait for it to close, replace the changed files and start it again.
+    static int Update(string folder)
+    {
+        Lang.Load(Path.Combine(folder, "app", ".pob-user", "ui.json"));
+        int result = 0;
+        try
+        {
+            for (int tries = 0; Installer.IsRunning() && tries < 100; tries++) Thread.Sleep(200);
+            Installer.CheckClosed();
+            Installer.Install(Application.ExecutablePath, folder, delegate(int percent) { });
+            Installer.Register(folder, false);
+        }
+        catch (Exception error)
+        {
+            WriteLog(error);
+            MessageBox.Show(error.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            result = 1;
+        }
+        string exe = Path.Combine(folder, ExeName);
+        if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = folder });
+        return result;
     }
 }
 
@@ -66,24 +96,35 @@ static class Installer
         return true;
     }
 
-    public static void Install(string folder, Action<int> progress)
+    public static void CheckClosed()
     {
         if (IsRunning()) throw new InvalidOperationException(Lang.T("Спочатку закрий програму через значок у треї.", "Close the program from its tray icon first.", "Сначала закрой программу через значок в трее."));
+    }
+
+    public static void Install(string package, string folder, Action<int> progress)
+    {
         string dest = Path.GetFullPath(folder).TrimEnd('\\');
         if (Path.GetPathRoot(dest).TrimEnd('\\') == dest) throw new InvalidOperationException(Lang.T("Вибери папку, а не корінь диска.", "Choose a folder, not the root of a drive.", "Выбери папку, а не корень диска."));
         string marker = Path.Combine(dest, SetupProgram.ExeName);
         if (Directory.Exists(dest) && !File.Exists(marker) && Directory.EnumerateFileSystemEntries(dest).Any())
             throw new InvalidOperationException(Lang.T("Ця папка вже містить інші файли. Вибери порожню або нову папку.", "This folder already has other files. Choose an empty or a new folder.", "В этой папке уже есть другие файлы. Выбери пустую или новую папку."));
-        Directory.CreateDirectory(dest);
-        if (File.Exists(marker))
-        {
-            DeleteIfExists(Path.Combine(dest, "runtime"));
-            DeleteIfExists(Path.Combine(dest, "app", "src"));
-        }
         string prefix = dest + Path.DirectorySeparatorChar;
-        using (FileStream self = new FileStream(Application.ExecutablePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (FileStream self = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (ZipArchive archive = new ZipArchive(self, ZipArchiveMode.Read))
         {
+            string components = ReadText(archive, Components.FileName);
+            if (!new Components(components).Fits(new Components(Components.Read(dest))))
+                throw new InvalidOperationException(Lang.T("Це мале оновлення не підходить до встановленої версії. Завантаж повний інсталятор: ",
+                    "This small update does not fit the installed version. Download the full installer: ",
+                    "Это малое обновление не подходит к установленной версии. Скачай полный установщик: ") + AppInfo.ReleasesUrl);
+            Directory.CreateDirectory(dest);
+            // Written back last, so an interrupted installation is never taken for a complete one.
+            File.Delete(Path.Combine(dest, Components.FileName));
+            if (File.Exists(marker))
+            {
+                if (archive.Entries.Any(e => e.FullName.StartsWith("runtime/"))) DeleteIfExists(Path.Combine(dest, "runtime"));
+                DeleteIfExists(Path.Combine(dest, "app", "src"));
+            }
             long total = Math.Max(1, archive.Entries.Sum(e => e.Length));
             long done = 0;
             int shown = -1;
@@ -92,7 +133,7 @@ static class Installer
                 string path = Path.GetFullPath(Path.Combine(dest, entry.FullName.Replace('/', '\\')));
                 if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(Lang.T("Пошкоджений інсталятор.", "The installer is damaged.", "Установщик повреждён."));
-                if (entry.Name.Length == 0) continue;
+                if (entry.Name.Length == 0 || entry.FullName == Components.FileName) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 using (Stream input = entry.Open())
                 using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write))
@@ -101,7 +142,15 @@ static class Installer
                 int percent = (int)(done * 100 / total);
                 if (percent != shown) { shown = percent; progress(percent); }
             }
+            File.WriteAllText(Path.Combine(dest, Components.FileName), components);
         }
+    }
+
+    static string ReadText(ZipArchive archive, string name)
+    {
+        ZipArchiveEntry entry = archive.GetEntry(name);
+        if (entry == null) throw new InvalidDataException(Lang.T("Пошкоджений інсталятор.", "The installer is damaged.", "Установщик повреждён."));
+        using (StreamReader reader = new StreamReader(entry.Open())) return reader.ReadToEnd();
     }
 
     static void DeleteIfExists(string path)
@@ -227,7 +276,8 @@ sealed class SetupForm : Form
         {
             try
             {
-                Installer.Install(dest, delegate(int percent)
+                Installer.CheckClosed();
+                Installer.Install(Application.ExecutablePath, dest, delegate(int percent)
                 {
                     BeginInvoke((MethodInvoker)delegate { bar.Value = percent; state.Text = Lang.T("Встановлення: ", "Installing: ", "Установка: ") + percent + "%"; });
                 });
