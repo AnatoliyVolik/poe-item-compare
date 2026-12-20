@@ -7,11 +7,12 @@ from gear_panel import GearPanel
 from price_panel import PricePanel
 from settings import KEYS
 from trade_panel import TradePanel
+from upgrade_panel import UpgradePanel
 from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
                    label, screen_scale)
 
-WIDTH, HEIGHT = 780, 800
-TABS = (("gear", "Спорядження"), ("prices", "Ціни"), ("trade", "Оцінка"), ("settings", "Налаштування"))
+WIDTH, HEIGHT = 860, 800
+TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
              ("trade", "оцінити річ"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Коротка картка: краще чи гірше"),
@@ -96,7 +97,7 @@ class SettingsPanel(tk.Frame):
 
 
 class MainWindow:
-    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None):
+    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1"):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -133,10 +134,11 @@ class MainWindow:
         holder = tk.Frame(self.win, bg=BG)
         holder.pack(fill="both", expand=True)
         self.gear = GearPanel(holder, self.fonts, send, open_pob)
+        self.upgrades = UpgradePanel(holder, self.fonts, send, game)
         self.prices = PricePanel(holder, self.fonts)
         self.trade = TradePanel(holder, self.fonts)
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
-        self.pages = {"gear": self.gear, "prices": self.prices, "trade": self.trade, "settings": self.options}
+        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "settings": self.options}
         self.show_hints()
         self.select("gear")
         self.placed = False
@@ -169,6 +171,8 @@ class MainWindow:
         for page in self.pages.values():
             page.pack_forget()
         self.pages[name].pack(fill="both", expand=True)
+        if name == "upgrades":
+            self.upgrades.opened_tab()
 
     def present(self, name):
         self.select(name)

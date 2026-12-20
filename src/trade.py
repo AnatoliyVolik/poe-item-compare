@@ -55,6 +55,7 @@ class TradeBook:
     def __init__(self, game):
         self.game = game
         self.lines, self.fixed, self.pseudo, self.bases = {}, {}, {}, {}
+        self.russian = {}  # Trade id -> the line as the Russian client writes it.
         for entry in _records(I18N / game / "stats.ndjson"):
             for record in entry.get("stats") or [entry]:
                 self._add(record)
@@ -88,6 +89,9 @@ class TradeBook:
                     self.fixed.setdefault(text, []).append((stat, matcher["value"]))
                 continue
             keys.add((text.replace("+#", "#"), bool(matcher.get("negate"))))
+            if not matcher.get("negate"):
+                for found in ids.get("explicit", []):
+                    self.russian.setdefault(found, text)
         for text, negate in keys:
             self.lines.setdefault(line_key(text), []).append((text, stat, negate))
 
@@ -300,7 +304,11 @@ def query(item, matches, same_base=False):
 
 
 def search_url(item, league, matches, same_base=False):
-    host = "ru.pathofexile.com" if item["russian"] else "www.pathofexile.com"
-    path = "trade2/search/poe2" if item["game"] == "poe2" else "trade/search"
-    data = json.dumps(query(item, matches, same_base), ensure_ascii=False, separators=(",", ":"))
+    return site_url(query(item, matches, same_base), item["game"], league, item["russian"])
+
+
+def site_url(form, game, league, russian):
+    host = "ru.pathofexile.com" if russian else "www.pathofexile.com"
+    path = "trade2/search/poe2" if game == "poe2" else "trade/search"
+    data = json.dumps(form, ensure_ascii=False, separators=(",", ":"))
     return f"https://{host}/{path}/{quote(league)}?q={quote(data, safe=':,')}"

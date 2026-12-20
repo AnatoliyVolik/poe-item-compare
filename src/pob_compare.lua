@@ -324,3 +324,121 @@ function POB_equip(slotName)
 	frames(2)
 	return "ok"
 end
+
+-- Upgrade advice. Every modifier that can roll on an item is tried on, one at a time.
+
+-- The item's text as a rare with the given explicit modifiers: base, quality, implicits and sockets stay.
+local function rareRaw(item, explicitModLines)
+	local explicit = item.explicitModLines
+	item.explicitModLines = explicitModLines
+	local ok, raw = pcall(item.BuildRaw, item)
+	item.explicitModLines = explicit
+	if not ok then
+		error(raw)
+	end
+	-- Magic and normal items have their base inside the name line; rares have a title and a base line.
+	local lines, index = {}, 0
+	for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
+		index = index + 1
+		if index > (item.title and 3 or 2) and not line:match("^Unique ID:") then
+			lines[#lines + 1] = line
+		end
+	end
+	return "Rarity: RARE\nNew Item\n" .. item.baseName .. "\n" .. table.concat(lines, "\n")
+end
+
+-- The best tier of every modifier group that can appear on this item at this level.
+local function rollableMods(item, maxLevel)
+	local best = {}
+	for _, mod in pairs(item.affixes or {}) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and mod.weightKey and mod[1] and (mod.level or 1) <= maxLevel
+			and item:GetModSpawnWeight(mod) > 0 then
+			-- Damage types and the like share a group, so the text without numbers is part of the key.
+			local key = mod.type .. "|" .. tostring(mod.group) .. "|" .. mod[1]:gsub("[%d%.%-%(%)]+", "#")
+			if not best[key] or mod.level > best[key].level then
+				best[key] = mod
+			end
+		end
+	end
+	local list = {}
+	for key, mod in pairs(best) do
+		list[#list + 1] = { key = key, mod = mod }
+	end
+	table.sort(list, function(a, b) return a.key < b.key end)
+	return list
+end
+
+-- slotName: where the item goes. With useInput the copied item in POB_INPUT is examined as it is
+-- (what to craft on it); otherwise the worn item's base without modifiers (what to look for).
+function POB_slot_mods(slotName, maxLevel, useInput)
+	local tab = build().itemsTab
+	local slot = tab.slots[slotName]
+	local worn = slot and tab.items[slot.selItemId]
+	local item = useInput and new("Item"):Item(POB_INPUT) or worn
+	if not item or not item.base then
+		return json.encode({ error = "no_item" })
+	end
+	tab:UpdateSockets()
+	local calc = build().calcsTab:GetMiscCalculator()
+	local useFull = dpsMode(calc)
+	setGroups = {}
+	local raw = rareRaw(item, useInput and item.explicitModLines or {})
+	local result = withWeaponSet(tab, slot.weaponSet, calc, useFull, function(override)
+		local function try(candidate)
+			local output = calc(merged(override, { repSlotName = slotName, repItem = candidate }), useFull)
+			return { dpsOf(output, useFull), clean(output.TotalEHP) }
+		end
+		local found = { now = try(item), blank = try(new("Item"):Item(raw)), mods = {}, lines = {} }
+		for _, entry in ipairs(rollableMods(item, maxLevel)) do
+			local mod, text, lines = entry.mod, raw, {}
+			for _, line in ipairs(mod) do
+				text = text .. "\n{range:0.5}" .. line
+				lines[#lines + 1] = line
+			end
+			local value = try(new("Item"):Item(text))
+			local stats = {}
+			for hash, hashLines in pairs(mod.tradeHashes or {}) do
+				stats[#stats + 1] = { id = tostring(hash), line = table.concat(hashLines, "\n") }
+			end
+			found.mods[#found.mods + 1] = { lines = lines, type = mod.type, group = mod.group, level = mod.level,
+				dps = value[1], ehp = value[2], stats = stats }
+		end
+		if useInput then
+			-- What each present modifier is worth: the result without it.
+			local explicit = item.explicitModLines
+			for index, modLine in ipairs(explicit) do
+				local rest = {}
+				for other, line in ipairs(explicit) do
+					if other ~= index then
+						rest[#rest + 1] = line
+					end
+				end
+				local value = try(new("Item"):Item(rareRaw(item, rest)))
+				found.lines[#found.lines + 1] = { line = modLine.line, dps = value[1], ehp = value[2] }
+			end
+		end
+		return found
+	end)
+	result.item, result.base, result.rarity, result.slot = item.name, item.baseName, item.rarity, slotName
+	return json.encode(result)
+end
+
+local UPGRADE_SLOTS = {}
+for _, name in ipairs({ "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring", "Belt", "Weapon" }) do
+	UPGRADE_SLOTS[name] = true
+end
+
+-- Slots worth checking for upgrades: worn equipment, without flasks, charms and jewels.
+function POB_upgrade_slots()
+	local tab = build().itemsTab
+	local result = {}
+	for _, slot in ipairs(tab.orderedSlots) do
+		local item = tab.items[slot.selItemId]
+		if item and item.base and item.affixes and not slot.nodeId and slotUsable(tab, slot)
+			and (not slot.weaponSet or tab.activeItemSet.weaponSet or slot.weaponSet == calcWeaponSet(tab))
+			and (slot.weaponSet or UPGRADE_SLOTS[(slot.slotName:gsub(" %d$", ""))]) then
+			result[#result + 1] = slot.slotName
+		end
+	end
+	return json.encode(result)
+end

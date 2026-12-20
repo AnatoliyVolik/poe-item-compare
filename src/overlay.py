@@ -28,6 +28,7 @@ from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
 from trade import parse_item  # noqa: E402
+from upgrades import analyse_slot  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
 from settings import ACTIONS, KEYS, Settings  # noqa: E402
 from theme import BG, WARN, age_text, screen_scale, short_verdict  # noqa: E402
@@ -315,9 +316,12 @@ class Engine:
         self.base_gear = {}
         self.base_stats = {}
         self.translator = None
+        self.russian = None  # Language of the game client, known after the first copied item.
 
     def prepare(self, text):
         """Returns (status, English item text, untranslated Russian lines, Russian title or None)."""
+        if (text or "").strip():
+            self.russian = looks_russian(text)
         if not looks_russian(text):
             return classify_item_text(text), text, [], None
         if self.translator is None:
@@ -397,6 +401,15 @@ class Engine:
             "dps_pct": percent(self.base_stats["DPS"], stats["DPS"]),
             "ehp_pct": percent(self.base_stats["TotalEHP"], stats["TotalEHP"]),
         }
+
+    def upgrades(self):
+        """(slots with room to grow, biggest first; character level; whether the player's client is Russian)."""
+        russian = self.russian if self.russian is not None else True
+        slots = [analyse_slot(self.comparator, slot, self.level + 5, self.profile, russian)
+                 for slot in self.comparator.upgrade_slots()]
+        names = {slot["slot"]: slot["item"] for slot in self.shown_gear()}
+        slots = [{**slot, "item": names.get(slot["slot"]) or slot["item"]} for slot in slots if slot]
+        return sorted(slots, key=lambda slot: -slot["gap"]), self.level, russian
 
     def candidate_for(self, text):
         """Returns (candidate, None) for the gear panel or (None, message card)."""
@@ -494,9 +507,14 @@ def run_gear_command(engine, command, events):
             engine.undo_last()
         elif kind == "revert_all":
             engine.revert_all()
+        elif kind == "upgrades":
+            events.put(("upgrades", engine.upgrades()))
+            return
         events.put(("gear_state", engine.gear_state()))
     except Exception as error:  # A failed change must not stop the overlay.
         print(f"gear error: {error}", flush=True)
+        if kind == "upgrades":
+            events.put(("upgrades", ([], engine.level, True)))
         events.put(("gear_message", "Не вдалося застосувати зміну"))
 
 
@@ -781,10 +799,11 @@ def main():
         commands.put(("settings", settings.codes(), settings.profile))
 
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
-                        settings_changed)
+                        settings_changed, args.game)
     panel = window.gear
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
+    window.upgrades.set_league(store.book and store.book.league)
 
     def keep_prices():
         while not stop.is_set():
@@ -819,11 +838,14 @@ def main():
                           f"{settings.keys['prices']} ціни, {settings.keys['trade']} оцінити річ.", flush=True)
                 elif kind == "gear_state":
                     panel.update_state(value)
+                    window.upgrades.set_ready(bool(value))
                     panel.set_message("Файл PoB не змінюється")
                 elif kind == "gear_candidate":
                     overlay.hide()
                     panel.show_candidate(value)
                     window.present("gear")
+                elif kind == "upgrades":
+                    window.upgrades.show(*value)
                 elif kind == "gear_message":
                     panel.set_message(value, WARN)
                 elif kind == "trade":
@@ -842,6 +864,7 @@ def main():
                     overlay.show_prices(card, entries, area, x, y, store.book.price_label if store.book else str)
                 elif kind == "prices_loaded":
                     window.prices.set_book(store.book, store.error)
+                    window.upgrades.set_league(store.book and store.book.league)
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":

@@ -117,6 +117,15 @@ class Comparator:
     def stats(self):
         return json.loads(self.host.eval("return POB_stats()"))
 
+    def upgrade_slots(self):
+        return json.loads(self.host.eval("return POB_upgrade_slots()"))
+
+    def slot_mods(self, slot, level, item_text=None):
+        if item_text:
+            self._set_input(item_text)
+        use_input = "true" if item_text else "false"
+        return json.loads(self.host.eval(f"return POB_slot_mods({json.dumps(slot)}, {int(level)}, {use_input})"))
+
     def equip(self, item_text, slot):
         self._set_input(item_text)
         return self.host.eval(f"return POB_equip({json.dumps(slot)})") == "ok"
