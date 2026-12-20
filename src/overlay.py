@@ -27,6 +27,7 @@ from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
+from maps import MapRules, judge_map, map_card, parse_map  # noqa: E402
 from trade import parse_item  # noqa: E402
 from upgrades import analyse_slot  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
@@ -301,7 +302,7 @@ def newest_build(game="poe1"):
 
 
 class Engine:
-    def __init__(self, profile, store_path=None, game="poe1"):
+    def __init__(self, profile, store_path=None, game="poe1", map_rules=None):
         self.profile = profile
         self.game = game
         self.comparator = Comparator(game)
@@ -316,6 +317,7 @@ class Engine:
         self.base_gear = {}
         self.base_stats = {}
         self.translator = None
+        self.map_rules = map_rules or MapRules(GAMES[game].user_dir / "maps.json")
         self.russian = None  # Language of the game client, known after the first copied item.
 
     def prepare(self, text):
@@ -464,7 +466,21 @@ class Engine:
             card["stale"] = True
         return card
 
+    def map_card_for(self, text, extended):
+        found = parse_map(text, self.game)
+        if not found:
+            return None
+        mods, dps, ehp = judge_map(found, self.comparator, self.map_rules.levels)
+        return map_card(found, mods, dps, ehp, "", extended)
+
     def card_for(self, text, extended=False):
+        try:
+            card = self.map_card_for(text, extended)
+            if card:
+                return card
+        except Exception as error:  # A single bad item must not stop the overlay.
+            print(f"map error: {error}", flush=True)
+            return message_card("Помилка розрахунку", "Цю мапу не вдалося прочитати.", "worse")
         status, text, missed, title = self.prepare(text)
         if status != "ok":
             return status_card(status)
@@ -573,7 +589,8 @@ def unregister_keys(hotkeys):
         user32.UnregisterHotKey(None, index)
 
 
-def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None):
+def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None,
+           map_rules=None):
     reader = ScreenReader()
     message = W.MSG()
     user32.PeekMessageW(C.byref(message), None, 0, 0, 0)
@@ -581,7 +598,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
     busy = []
     asked_switch = None
     try:
-        engine = Engine(profile, game=game)
+        engine = Engine(profile, game=game, map_rules=map_rules)
         engine.refresh()
         events.put(("ready", engine.path.name) if engine.path else ("need_build", None))
         events.put(("gear_state", engine.gear_state()))
@@ -798,8 +815,9 @@ def main():
         overlay.apply(settings)
         commands.put(("settings", settings.codes(), settings.profile))
 
+    map_rules = MapRules(game.user_dir / "maps.json")
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
-                        settings_changed, args.game)
+                        settings_changed, args.game, map_rules)
     panel = window.gear
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
@@ -813,7 +831,7 @@ def main():
 
     threading.Thread(target=keep_prices, daemon=True).start()
     thread = threading.Thread(target=worker, args=(events, commands, stop, settings.codes(), settings.profile, not args.no_log,
-                                    args.game, bool(args.parent_pid), store),
+                                    args.game, bool(args.parent_pid), store, map_rules),
                               daemon=True)
     thread.start()
     if args.parent_pid:

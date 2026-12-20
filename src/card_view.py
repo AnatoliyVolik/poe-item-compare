@@ -25,6 +25,8 @@ class CardView:
         self.canvas.delete("all")
         if "prices" in card:
             width, height = self.prices(card)
+        elif "map" in card:
+            width, height = self.map(card)
         elif "groups" in card:
             width, height = self.extended(card)
         else:
@@ -157,6 +159,24 @@ class CardView:
             y = self.text(px(PAD), y, card["title"], MUTED, 12) + px(6)
             for index, row in enumerate(rows):
                 y = line(row, y, index == 0 and len(rows) > 1)
+        return width, self.note(card, y, width)
+
+    def map(self, card):
+        """Modifiers of a map, the dangerous ones first."""
+        px, width = self.px, self.px(440)
+        x, right = px(PAD), width - px(PAD)
+        y = self.header(card, width) + px(10)
+        y = self.text(x, y, card["verdict"], TONES[card["tone"]], 15, True) + px(4)
+        if max(abs(card["dps"]), abs(card["ehp"])) >= 0.5:
+            y = self.meter(x, y, right, "DPS", card["dps"])
+            y = self.meter(x, y, right, "EHP", card["ehp"]) + px(4)
+        for mod in card["map"]:
+            color = {"danger": TONES["worse"], "watch": WARN, "ok": FAINT}[mod["level"]]
+            top = y + px(5)
+            y = self.text(x + px(12), top, mod["text"], MUTED if mod["level"] == "ok" else FG, 13, wrap=right - x - px(12))
+            if mod["why"]:
+                y = self.text(x + px(12), y, mod["why"], color if mod["level"] != "ok" else MUTED, 12, wrap=right - x - px(12))
+            self.canvas.create_rectangle(x, top + px(2), x + px(4), y - px(1), fill=color, outline="")
         return width, self.note(card, y, width)
 
     def extended(self, card):

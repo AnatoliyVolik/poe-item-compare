@@ -442,3 +442,55 @@ function POB_upgrade_slots()
 	end
 	return json.encode(result)
 end
+
+-- What map modifiers do to the build. POB_INPUT: JSON list of groups, each a list of
+-- { who = "player" | "enemy", stat, type, value }. Returns the totals for the base, every group and all together.
+function POB_map_effects()
+	local config = build().configTab
+	local groups = json.decode(POB_INPUT)
+	local lists = { player = config.modList, enemy = config.enemyModList }
+	local sizes = { player = #config.modList, enemy = #config.enemyModList }
+	local function measure(chosen)
+		for _, group in ipairs(chosen) do
+			for _, mod in ipairs(group) do
+				lists[mod.who]:NewMod(mod.stat, mod.type, mod.value, "Map")
+			end
+		end
+		local ok, calc = pcall(function()
+			local calc = build().calcsTab:GetMiscCalculator()
+			local useFull = dpsMode(calc)
+			local output = calc({}, useFull)
+			return { dpsOf(output, useFull), clean(output.TotalEHP) }
+		end)
+		for who, list in pairs(lists) do
+			for index = #list, sizes[who] + 1, -1 do
+				list[index] = nil
+			end
+		end
+		if not ok then
+			error(calc)
+		end
+		return calc
+	end
+	local result = { base = measure({}), all = measure(groups), each = {} }
+	for index, group in ipairs(groups) do
+		result.each[index] = #group > 0 and measure({ group }) or result.base
+	end
+	return json.encode(result)
+end
+
+-- Facts about the main skill that decide which map modifiers matter.
+function POB_traits()
+	local calc = build().calcsTab:GetMiscCalculator()
+	local output = calc({}, false)
+	local hits = output.MainHand and output.MainHand.PhysicalHitAverage and output.MainHand or output
+	local result = {}
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		result[kind] = clean(hits[kind .. "HitAverage"])
+	end
+	for _, key in ipairs({ "Life", "EnergyShield", "Mana", "LifeRegenRecovery", "EnergyShieldRegenRecovery", "LifeLeechGainRate",
+		"ManaLeechGainRate", "ManaCost", "TotalDPS", "TotalDot", "IgniteDPS", "PoisonDPS", "BleedDPS", "CombinedDPS" }) do
+		result[key] = clean(output[key])
+	end
+	return json.encode(result)
+end

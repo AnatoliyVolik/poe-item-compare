@@ -126,6 +126,13 @@ class Comparator:
         use_input = "true" if item_text else "false"
         return json.loads(self.host.eval(f"return POB_slot_mods({json.dumps(slot)}, {int(level)}, {use_input})"))
 
+    def map_effects(self, groups):
+        self._set_input(json.dumps(groups))
+        return json.loads(self.host.eval("return POB_map_effects()"))
+
+    def traits(self):
+        return json.loads(self.host.eval("return POB_traits()"))
+
     def equip(self, item_text, slot):
         self._set_input(item_text)
         return self.host.eval(f"return POB_equip({json.dumps(slot)})") == "ok"

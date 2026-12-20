@@ -3,7 +3,10 @@ import tkinter as tk
 from tkinter import ttk
 
 from card_view import CardView
+from games import GAMES
 from gear_panel import GearPanel
+from map_panel import MapPanel
+from maps import MapRules
 from price_panel import PricePanel
 from settings import KEYS
 from trade_panel import TradePanel
@@ -12,10 +15,11 @@ from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, Scroll
                    label, screen_scale)
 
 WIDTH, HEIGHT = 860, 800
-TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("settings", "Налаштування"))
+TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
+        ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
              ("trade", "оцінити річ"))
-KEY_TEXTS = (("compare", "Порівняти річ", "Коротка картка: краще чи гірше"),
+KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
              ("details", "Показати детально", "Усі показники, що зміняться"),
              ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
              ("prices", "Ціни на екрані", "Підписує нагороди й виділяє найдорожчу"),
@@ -97,7 +101,7 @@ class SettingsPanel(tk.Frame):
 
 
 class MainWindow:
-    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1"):
+    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -137,8 +141,10 @@ class MainWindow:
         self.upgrades = UpgradePanel(holder, self.fonts, send, game)
         self.prices = PricePanel(holder, self.fonts)
         self.trade = TradePanel(holder, self.fonts)
+        self.maps = MapPanel(holder, self.fonts, map_rules or MapRules(GAMES[game].user_dir / "maps.json"))
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
-        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "settings": self.options}
+        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps,
+                      "settings": self.options}
         self.show_hints()
         self.select("gear")
         self.placed = False
@@ -153,6 +159,7 @@ class MainWindow:
             child.destroy()
         label(self.hints, self.fonts, "У грі:", MUTED, 12).pack(side="left", padx=(0, px(10)))
         self.trade.set_key(self.settings.keys["trade"])
+        self.maps.set_key(self.settings.keys["compare"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
             label(self.hints, self.fonts, text, FG, 12).pack(side="left", padx=(px(5), px(16)))
@@ -171,8 +178,8 @@ class MainWindow:
         for page in self.pages.values():
             page.pack_forget()
         self.pages[name].pack(fill="both", expand=True)
-        if name == "upgrades":
-            self.upgrades.opened_tab()
+        if name in ("upgrades", "maps"):
+            self.pages[name].opened_tab()
 
     def present(self, name):
         self.select(name)
