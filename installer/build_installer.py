@@ -45,7 +45,7 @@ def compile_exe(source, output, icon, manifest="app.manifest"):
         "/r:System.dll", "/r:System.Core.dll", "/r:Microsoft.CSharp.dll", "/r:System.Web.Extensions.dll", "/r:System.Drawing.dll",
         "/r:System.Windows.Forms.dll", f"/r:{FRAMEWORK / 'System.IO.Compression.dll'}", str(source),
         str(INSTALLER / "Version.cs"), str(INSTALLER / "Lang.cs"),
-        str(INSTALLER / "Update.cs"),
+        str(INSTALLER / "Update.cs"), str(INSTALLER / "UpdateForm.cs"),
     ]
     result = subprocess.run(command, capture_output=True, text=True, encoding="mbcs", errors="replace")
     if result.returncode:

@@ -66,7 +66,7 @@ sealed class Tray : ApplicationContext
     readonly string gamePath = Path.Combine(Program.BaseDir, "game.txt");
     readonly ToolStripMenuItem updateItem = new ToolStripMenuItem(Lang.T("Доступне оновлення", "Update available", "Доступно обновление"));
     readonly string updateDir = Path.Combine(Program.BaseDir, "update");
-    bool balloonOpensUpdate;
+    UpdateForm window;
     UpdateOffer offer;
     bool downloading;
     readonly ToolStripMenuItem poe1Item = new ToolStripMenuItem("PoE 1");
@@ -110,7 +110,6 @@ sealed class Tray : ApplicationContext
         icon.Text = Program.AppName;
         icon.Visible = true;
         icon.DoubleClick += delegate { SendToOverlay("open_gear"); };
-        icon.BalloonTipClicked += delegate { if (balloonOpensUpdate) StartUpdate(); };
         try
         {
             string saved = File.Exists(gamePath) ? File.ReadAllText(gamePath).Trim() : "";
@@ -187,32 +186,31 @@ sealed class Tray : ApplicationContext
                 ? Lang.T("Оновити до ", "Update to ", "Обновить до ") + found.Latest + " (" + size + ")"
                 : Lang.T("Доступна версія ", "New version ", "Доступна версия ") + found.Latest + Lang.T(": завантажити", ": download", ": скачать");
             updateItem.Visible = true;
-            Balloon(string.Format(found.Url != null
-                ? Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб оновити: {2}.",
-                    "Version {0} is available (you have {1}). Click to update: {2}.",
-                    "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы обновить: {2}.")
-                : Lang.T("Доступна нова версія {0} (у тебе {1}). Клацни, щоб відкрити сторінку завантаження.",
-                    "Version {0} is available (you have {1}). Click to open the download page.",
-                    "Доступна новая версия {0} (у тебя {1}). Нажми, чтобы открыть страницу загрузки."),
-                found.Latest, AppInfo.Version, size), ToolTipIcon.Info);
-            balloonOpensUpdate = true;
+            if (window == null) window = new UpdateForm(StartUpdate);
+            window.Offer(found);
+            window.Show();
         }
         else if (manual)
         {
-            Balloon(error != null
+            MessageBox.Show(error != null
                 ? Lang.T("Не вдалося перевірити оновлення: ", "Could not check for updates: ", "Не удалось проверить обновления: ") + error
                 : Lang.T("У тебе остання версія", "You have the latest version", "У тебя последняя версия") + " (" + AppInfo.Version + ").",
-                error != null ? ToolTipIcon.Warning : ToolTipIcon.Info);
+                Program.AppName, MessageBoxButtons.OK, error != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
     }
 
     void StartUpdate()
     {
         if (offer == null || downloading) return;
-        if (offer.Url == null) { OpenReleases(); return; }
+        if (offer.Url == null)
+        {
+            OpenReleases();
+            if (window != null) window.Hide();
+            return;
+        }
         downloading = true;
-        balloonOpensUpdate = false;
         updateItem.Enabled = false;
+        if (window != null) window.Progress(0);
         string path = Path.Combine(updateDir, Updater.PackageName);
         Thread worker = new Thread(delegate()
         {
@@ -221,7 +219,11 @@ sealed class Tray : ApplicationContext
             {
                 Updater.Download(offer, path, delegate(int percent)
                 {
-                    OnUi(delegate { updateItem.Text = Lang.T("Завантаження: ", "Downloading: ", "Загрузка: ") + percent + "%"; });
+                    OnUi(delegate
+                    {
+                        updateItem.Text = Lang.T("Завантаження: ", "Downloading: ", "Загрузка: ") + percent + "%";
+                        if (window != null) window.Progress(percent);
+                    });
                 });
             }
             catch (Exception exception) { error = exception.Message; }
@@ -248,8 +250,8 @@ sealed class Tray : ApplicationContext
         offer.Url = null;  // The next click opens the download page instead.
         updateItem.Enabled = true;
         updateItem.Text = Lang.T("Відкрити сторінку завантаження", "Open the download page", "Открыть страницу загрузки");
-        Balloon(Lang.T("Не вдалося оновити: ", "Could not update: ", "Не удалось обновить: ") + error, ToolTipIcon.Warning);
-        balloonOpensUpdate = true;
+        window.Failed(error);
+        window.Show();
     }
 
     void DeleteOldUpdate()
@@ -273,7 +275,6 @@ sealed class Tray : ApplicationContext
 
     void Balloon(string text, ToolTipIcon kind)
     {
-        balloonOpensUpdate = false;
         icon.ShowBalloonTip(5000, Program.AppName, text, kind);
     }
 
