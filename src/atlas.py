@@ -1,5 +1,6 @@
 """The atlas passive tree: nodes, the shortest way to a node and the points spent."""
 import functools
+import heapq
 import json
 import pathlib
 from collections import deque, namedtuple
@@ -43,16 +44,28 @@ class Atlas:
         return []
 
     def valid(self, taken):
-        """Known nodes connected to a start, in the same order: a code or an older tree may hold anything."""
-        wanted = [key for key in dict.fromkeys(taken) if key in self.nodes and self.nodes[key].kind != "start"]
-        left, reached, queue = set(wanted), set(), deque(self.starts.values())
-        while queue:
-            for other in self.near[queue.popleft()]:
-                if other in left:
-                    left.remove(other)
-                    reached.add(other)
-                    queue.append(other)
-        return [key for key in wanted if key in reached]
+        """Known nodes connected to a start: a code or an older tree may hold anything.
+
+        The order is kept, but a node never comes before the way to it.
+        """
+        place = {}
+        for key in taken:
+            if key in self.nodes and self.nodes[key].kind != "start":
+                place.setdefault(key, len(place))
+        result, seen, ready = [], set(), []
+
+        def reach(key):
+            for other in self.near[key]:
+                if other in place and other not in seen:
+                    seen.add(other)
+                    heapq.heappush(ready, (place[other], other))
+
+        for start in self.starts.values():
+            reach(start)
+        while ready:
+            result.append(heapq.heappop(ready)[1])
+            reach(result[-1])
+        return result
 
     def toggle(self, taken, key):
         """Takes a node with the way to it, or gives it back with everything that hung on it."""
@@ -66,6 +79,29 @@ class Atlas:
         for key in taken:
             spent[self.nodes[key].branch] += 1
         return spent
+
+    def numbers(self, taken):
+        """{node: which point of its branch it is}: every branch has points of its own."""
+        spent, result = dict.fromkeys(BRANCHES, 0), {}
+        for key in taken:
+            branch = self.nodes[key].branch
+            spent[branch] += 1
+            result[key] = spent[branch]
+        return result
+
+    def bonuses(self, taken, text):
+        """Splits lines like "Nemesis Rising: Effectiveness": ({branch: [(number, name, bonus)]}, other lines)."""
+        numbers = self.numbers(taken)
+        known = {self.nodes[key].name.casefold(): key for key in taken if self.nodes[key].kind == "choice"}
+        found, rest = {}, []
+        for line in text.split("\n"):
+            name, _, bonus = line.partition(":")
+            key = known.get(name.strip().casefold())
+            if key is None or not bonus.strip():
+                rest.append(line)
+            else:
+                found.setdefault(self.nodes[key].branch, []).append((numbers[key], self.nodes[key].name, bonus.strip()))
+        return ({branch: sorted(found[branch]) for branch in BRANCHES if branch in found}, "\n".join(rest).strip())
 
     def mechanic(self, taken):
         """The league mechanic with the most points, or ""."""

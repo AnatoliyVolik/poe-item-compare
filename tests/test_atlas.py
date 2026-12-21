@@ -48,6 +48,16 @@ def main():
     check("giving back a node drops what hung on it", atlas.toggle(more, more[0]) == atlas.valid(more[1:]) and
           more[0] not in atlas.toggle(more, more[0]))
     check("a leaf goes alone", atlas.toggle(more, queen) == more[:-1])
+    check("the way comes before a node, the rest keeps its order", atlas.valid(more[::-1])[-1] in (more[0], *more) and
+          all(any(near in atlas.starts.values() or near in atlas.valid(more[::-1])[:at] for near in atlas.near[key])
+              for at, key in enumerate(atlas.valid(more[::-1]))) and set(atlas.valid(more[::-1])) == set(more) and atlas.valid(more) == more)
+    rarest = next(key for key, node in atlas.nodes.items() if node.name == "Nemesis Rising")
+    both = atlas.toggle(more, rarest)
+    check("every branch is counted from 1", [atlas.numbers(both)[key] for key in both] ==
+          [*range(1, len(more) + 1), *range(1, len(both) - len(more) + 1)])
+    bonuses, rest = atlas.bonuses(both, "nemesis rising: Rarity\nmy note: x\nSole Purpose:\nBalance of Power: A\nSole Purpose: Fire")
+    check("bonuses by branch", list(bonuses) == ["Main", "Breach"] and bonuses["Breach"] == [(len(more), "Sole Purpose", "Fire")]
+          and rest == "my note: x\nSole Purpose:\nBalance of Power: A")
     check("mechanic by points", atlas.mechanic(more) == "Розлом" and atlas.mechanic([]) == "")
     check("unknown, loose and start nodes are dropped", atlas.valid([1, queen, *atlas.starts.values(), taken[0], taken[0]]) == [taken[0]])
     check("search", hives in atlas.search("hives additional wave") and not atlas.search("  ") and not atlas.search("qqq"))
@@ -87,6 +97,10 @@ def main():
         click(canvas, hives)
         click(canvas, queen)
         check("clicks pick nodes with the way", canvas.taken == more)
+        check("the order is listed", page.keys == more and page.order.size() == len(more) and page.order.get(0).startswith(" 1. "))
+        page.order.selection_set(len(more) - 1)
+        page.pick()
+        check("a line of the list shows its node", canvas.hover == queen and page.name.cget("text").endswith(f"№{len(more)}"))
         page.undo()
         check("undo", canvas.taken == taken)
         click(canvas, queen)

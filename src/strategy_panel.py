@@ -21,7 +21,7 @@ class StrategyPanel(tk.Frame):
     def __init__(self, parent, fonts, store, log, farm_it, changed=lambda: None, open_url=webbrowser.open):
         super().__init__(parent, bg=BG)
         self.fonts, self.store, self.log, self.farm_it, self.changed = fonts, store, log, farm_it, changed
-        self.atlas, self.page = load(store.game), None
+        self.atlas, self.page, self.branch = load(store.game), None, {}
         self.open_url, self.book, self.opened, self.asked, self.form = open_url, None, set(), None, None
         px = fonts.px
         self.head = head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
@@ -119,12 +119,16 @@ class StrategyPanel(tk.Frame):
             label(line, fonts, t("Дерево атласу"), GOLD, 13, bold=True).pack(side="left")
             spent = [f"{t(BRANCHES[branch])} {count}" for branch, count in self.atlas.points(taken).items() if count]
             label(line, fonts, " · ".join(spent), MUTED, 12, wrap=560).pack(side="left", padx=px(10))
-            show = lambda: self.open_tree(taken, item["title"])  # noqa: E731
+            show = lambda: self.open_tree(taken, item["title"], text=item["nodes"])  # noqa: E731
             self.picture(box, taken, 260, show).pack(fill="x")
         for name, title in self.texts(item):
-            if item[name]:
+            bonuses, text = self.atlas.bonuses(taken, item[name]) if taken and name == "nodes" else ({}, item[name])
+            if bonuses or text:
                 label(box, fonts, t(title), GOLD, 13, bold=True).pack(anchor="w", pady=(px(10), px(2)))
-                label(box, fonts, item[name], wrap=740).pack(anchor="w")
+            if bonuses:
+                self.show_bonuses(box, item, bonuses)
+            if text:
+                label(box, fonts, text, wrap=740).pack(anchor="w")
         foot = tk.Frame(box, bg=back)
         foot.pack(fill="x", pady=(px(12), 0))
         Button(foot, fonts, t("Фармити"), lambda: self.farm(item), "main").pack(side="left")
@@ -141,6 +145,36 @@ class StrategyPanel(tk.Frame):
                "quiet").pack(side="right")
         Button(foot, fonts, t("Змінити") if item["own"] else t("Зробити свою копію"),
                lambda: self.start_form(item), "quiet").pack(side="right")
+
+    def show_bonuses(self, box, item, bonuses):
+        """Branches in one line; the bonuses of one of them below, at first of the strategy's own mechanic."""
+        fonts, px = self.fonts, self.fonts.px
+        own = next((branch for branch in bonuses if BRANCHES[branch] == item["mechanic"]), next(iter(bonuses)))
+        shown = self.branch.get(item["id"], own)
+        shown = shown if shown in bonuses else own
+
+        def show(branch):
+            self.branch[item["id"]] = branch
+            self.render()
+
+        tabs = tk.Frame(box, bg=box["bg"])
+        tabs.pack(anchor="w")
+        for branch, rows in bonuses.items():
+            button = Button(tabs, fonts, f"{t(BRANCHES[branch])} {len(rows)}", lambda branch=branch: show(branch), "quiet", padx=0)
+            button.ink = GOLD if branch == shown else MUTED
+            button.configure(fg=button.ink)
+            button.pack(side="left", padx=(0, px(16)))
+        grid = tk.Frame(box, bg=box["bg"])
+        grid.pack(fill="x")
+        rows = bonuses[shown]
+        half = max(3, (len(rows) + 1) // 2)
+        for column in (0, 1):
+            grid.columnconfigure(column, weight=1, uniform="half")
+        for at, (number, name, bonus) in enumerate(rows):
+            cell = tk.Frame(grid, bg=box["bg"])
+            cell.grid(row=at % half, column=at // half, sticky="nw")
+            label(cell, fonts, f"{number}.", GOLD, 12).pack(side="left", anchor="n")
+            label(cell, fonts, f"{name}: {bonus}", FG, 12, wrap=340).pack(side="left", padx=px(6))
 
     def toggle(self, item_id):
         self.opened ^= {item_id}
@@ -191,11 +225,11 @@ class StrategyPanel(tk.Frame):
         canvas.in_row([branch for branch, count in self.atlas.points(taken).items() if count])
         return canvas
 
-    def open_tree(self, taken, title, done=None):
+    def open_tree(self, taken, title, done=None, text=""):
         """Shows the tree over the whole tab; the list or the form waits below."""
         self.head.pack_forget()
         self.area.pack_forget()
-        self.page = TreePage(self, self.fonts, self.atlas, taken, title, self.close_tree, done)
+        self.page = TreePage(self, self.fonts, self.atlas, taken, title, self.close_tree, done, text)
         self.page.pack(fill="both", expand=True)
 
     def close_tree(self):

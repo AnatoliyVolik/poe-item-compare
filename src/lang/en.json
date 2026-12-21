@@ -455,7 +455,6 @@
  "знайдено: {count} · Enter: наступний": "found: {count} · Enter: next",
  "Готово": "Done",
  "Назад до стратегій": "Back to strategies",
- "Коліщатко змінює масштаб, мишкою дерево можна тягнути. Ромб: у грі там обирають бонус.": "The wheel zooms, the mouse drags the tree. Diamond: the game lets you choose a bonus there.",
  "нічого не знайдено": "nothing found",
  "Клікни вузол: програма візьме його разом зі шляхом. Повторний клік знімає.": "Click a node: the program takes it together with the way to it. Another click gives it back.",
  "Вибрані бонуси й нотатки до дерева": "Chosen bonuses and notes on the tree",
@@ -489,5 +488,8 @@
  "Поки лише для PoE 2": "Only for PoE 2 so far",
  "Для PoE 1 зразків іконок ще немає, додавай здобич по одній.": "There are no icon samples for PoE 1 yet, add loot one by one.",
  "Інвентар не видно": "The inventory is not visible",
- "Відкрий інвентар, прибери курсор з речей і натисни ще раз.": "Open the inventory, move the mouse off the items and press again."
+ "Відкрий інвентар, прибери курсор з речей і натисни ще раз.": "Open the inventory, move the mouse off the items and press again.",
+ "Вибрано: {bonus}": "Chosen: {bonus}",
+ "Число: котрим по черзі брати вузол у своїй гілці. Ромб: у грі там обирають бонус.": "Number: which point of its branch goes there. Diamond: the game lets you choose a bonus.",
+ "Коліщатко змінює масштаб, мишкою дерево можна тягнути.": "The wheel zooms, the mouse drags the tree."
 }
