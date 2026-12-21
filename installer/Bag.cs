@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -14,11 +13,11 @@ static class Bag
     const int Columns = 12, Rows = 5, Side = 72;
     // Sizes in parts of the window height: the interface of the game scales with it.
     const double Pitch = 70.2 / 1440, FromRight = 864.0 / 1440, FromTop = 783.0 / 1440, Slack = 60.0 / 1440;
-    const double MinScore = 3.0, Usual = 1440;
+    const double MinScore = 3.0;
 
     sealed class Picture
     {
-        public int Width, Height, Bright = 150;
+        public int Width, Height;
         public byte[] Data;
         public int Max(int x, int y) { int i = (y * Width + x) * 4; return Math.Max(Data[i], Math.Max(Data[i + 1], Data[i + 2])); }
         public int Min(int x, int y) { int i = (y * Width + x) * 4; return Math.Min(Data[i], Math.Min(Data[i + 1], Data[i + 2])); }
@@ -37,24 +36,9 @@ static class Bag
     }
 
     // `left` and `top` are where the inventory grid is expected; tests pass cut pictures with their own numbers.
-    public static string Read(Bitmap bitmap, double height, double left, double top, int bright = 150)
+    public static string Read(Bitmap bitmap, double height, double left, double top)
     {
-        if (height < Usual - 1)
-        {
-            // On smaller screens thin characters fall apart, so the picture is enlarged first.
-            double scale = Usual / height;
-            using (Bitmap other = new Bitmap((int)(bitmap.Width * scale), (int)(bitmap.Height * scale), PixelFormat.Format32bppArgb))
-            {
-                using (Graphics graphics = Graphics.FromImage(other))
-                {
-                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    graphics.DrawImage(bitmap, 0, 0, other.Width, other.Height);
-                }
-                return Read(other, Usual, left * scale, top * scale, 100);  // Enlarged thin lines are paler.
-            }
-        }
         Picture picture = Load(bitmap);
-        picture.Bright = bright;
         double pitch = Pitch * height;
         int slack = (int)(Slack * height);
         double scoreX, scoreY;
@@ -72,13 +56,10 @@ static class Bag
                 double x = x0 + column * pitch, y = y0 + row * pitch;
                 if (!picture.Has((int)x, (int)y) || !picture.Has((int)(x + pitch) + 1, (int)(y + pitch) + 1) || Empty(picture, x, y, pitch)) continue;
                 cells.Add(string.Format("{{\"x\":{0},\"y\":{1},\"look\":\"{2}\"}}", column, row, Look(picture, x, y, pitch)));
-                foreach (bool tier in new[] { false, true })
-                {
-                    bool[,] mark = Digits(picture, x, y, pitch, tier);
-                    if (mark == null) continue;
-                    marks.Add(mark);
-                    places.Add(column + "," + row + "," + (tier ? 1 : 0));
-                }
+                bool[,] mark = Tier(picture, x, y, pitch);
+                if (mark == null) continue;
+                marks.Add(mark);
+                places.Add(column + "," + row);
             }
         return head + string.Join(",", cells) + "],\"marks\":[" + string.Join(",", Texts(marks, places)) + "]}";
     }
@@ -147,6 +128,23 @@ static class Bag
     static string Look(Picture picture, double x, double y, double pitch)
     {
         byte[] look = new byte[Side * Side * 3];
+        if (pitch < Side * 0.9)
+        {
+            // Small cells are enlarged smoothly, or thin figures would get steps.
+            for (int b = 0; b < Side; b++)
+                for (int a = 0; a < Side; a++)
+                {
+                    double px = x + (a + 0.5) * pitch / Side - 0.5, py = y + (b + 0.5) * pitch / Side - 0.5;
+                    int left = Math.Max(0, (int)px), top = Math.Max(0, (int)py);
+                    double across = Math.Max(0, px - left), down = Math.Max(0, py - top);
+                    int at = (top * picture.Width + left) * 4, below = at + picture.Width * 4;
+                    for (int i = 0; i < 3; i++)
+                        look[(b * Side + a) * 3 + 2 - i] = (byte)Math.Round(
+                            (picture.Data[at + i] * (1 - across) + picture.Data[at + 4 + i] * across) * (1 - down)
+                            + (picture.Data[below + i] * (1 - across) + picture.Data[below + 4 + i] * across) * down);
+                }
+            return Convert.ToBase64String(look);
+        }
         for (int b = 0; b < Side; b++)
             for (int a = 0; a < Side; a++)
             {
@@ -165,11 +163,11 @@ static class Bag
         return Convert.ToBase64String(look);
     }
 
-    // White characters: the stack size starts in the top left corner, the tier ends in the bottom right one.
-    static bool[,] Digits(Picture picture, double x, double y, double pitch, bool tier)
+    // White characters of the roman number that ends in the bottom right corner.
+    static bool[,] Tier(Picture picture, double x, double y, double pitch)
     {
-        int left = (int)Math.Round(x + pitch * (tier ? 0.35 : 0.03)), right = (int)Math.Round(x + pitch * (tier ? 0.97 : 0.8));
-        int top = (int)Math.Round(y + pitch * (tier ? 0.6 : 0.03)), bottom = (int)Math.Round(y + pitch * (tier ? 0.97 : 0.4));
+        int left = (int)Math.Round(x + pitch * 0.35), right = (int)Math.Round(x + pitch * 0.97);
+        int top = (int)Math.Round(y + pitch * 0.6), bottom = (int)Math.Round(y + pitch * 0.97);
         int width = right - left, height = bottom - top;
         int[,] group = new int[width, height];
         List<Rectangle> boxes = new List<Rectangle>();
@@ -200,20 +198,20 @@ static class Bag
         List<int> kept = new List<int>();
         List<int> order = new List<int>();
         for (int i = 0; i < boxes.Count; i++)
-            if (boxes[i].Height >= pitch * 0.13 && boxes[i].Height <= pitch * 0.27 && boxes[i].Width <= pitch * (tier ? 0.4 : 0.22)) order.Add(i);
-        order.Sort(delegate(int a, int b) { return tier ? boxes[b].Right.CompareTo(boxes[a].Right) : boxes[a].Left.CompareTo(boxes[b].Left); });
+            if (boxes[i].Height >= pitch * 0.13 && boxes[i].Height <= pitch * 0.27 && boxes[i].Width <= pitch * 0.4) order.Add(i);
+        order.Sort(delegate(int a, int b) { return boxes[b].Right.CompareTo(boxes[a].Right); });
         foreach (int i in order)
         {
             Rectangle box = boxes[i];
             if (kept.Count == 0)
             {
-                double gap = tier ? width - box.Right : box.Left;
+                double gap = width - box.Right;
                 if (gap > pitch * 0.14) break;
             }
             else
             {
                 Rectangle last = boxes[kept[kept.Count - 1]];
-                int gap = tier ? last.Left - box.Right : box.Left - last.Right;
+                int gap = last.Left - box.Right;
                 if (gap > pitch * 0.09 || Math.Abs(box.Bottom - last.Bottom) > pitch * 0.05) continue;
             }
             kept.Add(i);
@@ -231,7 +229,7 @@ static class Bag
     {
         if (!picture.Has(x, y)) return false;
         int min = picture.Min(x, y);
-        return min > picture.Bright && picture.Max(x, y) - min < 45;
+        return min > 150 && picture.Max(x, y) - min < 45;
     }
 
     // The cut-out characters as rows of dots; the program compares them with the digits of the game's font.

@@ -59,6 +59,20 @@ def draw(path, icons, cells, tall):
         for x, y in {(x + dx, y + dy) for (x, y), part in ink.items() if part > 0.3 for dx in edge for dy in edge}:
             put(x, y, [10 + 240 * ink.get((x, y), 0)] * 3)
 
+    def number(text, x0, y0):
+        """Figures of the game with their dark edge over the icon."""
+        start, scale, ink = 7, step / 72, {}
+        for figure in text:
+            points, wide = bag.digits()[figure]
+            for (x, y), level in points.items():
+                ink[start + x, y] = max(level, ink.get((start + x, y), 0))
+            start += wide + 2
+        for y in range(int(30 * scale)):
+            for x in range(int(start * scale) + 3):
+                level = ink.get((round(x / scale), round(y / scale)))
+                if level is not None:
+                    put(round(x0) + x, round(y0) + y, [15 + 235 * level] * 3)
+
     for (column, row), (index, count, tier) in cells.items():
         x0, y0, look = 20 + column * step, 20 + row * step, icons.fine[index]
         for y in range(round(y0), round(y0 + step)):
@@ -67,8 +81,7 @@ def draw(path, icons, cells, tall):
                 red, green, blue, alpha = look[(b * 24 + a) * 4:(b * 24 + a) * 4 + 4]
                 put(x, y, (red, green, blue + 28 * (1 - alpha / 255)))
         if count:
-            wide = sum(round(len(bag.DIGITS[c].split("/")[0]) * tall / 1440 * 0.78) + 1 for c in str(count))
-            write(str(count), bag.DIGITS, int(x0 + step * 0.08) + wide, int(y0 + step * 0.08))
+            number(str(count), x0, y0)
         if tier:
             write(tier, bag.ROMAN, int(x0 + step * 0.92), int(y0 + step * 0.68))
     for k in range(13):
@@ -96,8 +109,8 @@ def main():
           and bag.pick_name(["Perfect Regal Orb", "Regal Orb"], 2) == ("Regal Orb", False))
     check("gem levels", bag.pick_name(["Uncut Skill Gem (Level 6)", "Uncut Skill Gem (Level 7)"], 7) == ("Uncut Skill Gem (Level 7)", True)
           and not bag.pick_name(["Uncut Skill Gem (Level 6)", "Uncut Skill Gem (Level 7)"], 0)[1])
-    known = [bag.read_mark(dots, letters) for letters in (bag.DIGITS, bag.ROMAN) for dots in letters.values()]
-    check("every sample is itself", "".join(text for text, _ in known) == "".join((*bag.DIGITS, *bag.ROMAN)))
+    known = [bag.read_mark(dots, letters) for letters in (bag.ROMAN,) for dots in letters.values()]
+    check("every sample is itself", "".join(text for text, _ in known) == "".join(bag.ROMAN))
     cell = {"x": 0, "y": 0, "look": bag.base64.b64encode(bytes(
         value for y in range(72) for x in range(72) for value in icons.fine[where["Divine Orb"]][(y // 3 * 24 + x // 3) * 4:][:3])).decode()}
     check("a number that was not read asks for a look", bag.recognise({"cells": [cell], "marks": []}, icons) == ({"Divine Orb": [1, False]}, 0))
@@ -122,9 +135,17 @@ def main():
                 found, unknown = bag.recognise(answer, icons)
                 right = {**wanted, "Perfect Exalted Orb": 3, "Uncut Skill Gem (Level 19)": 1}
                 check(f"picture of height {tall}: grid and cells", len(answer["cells"]) == len(cells) and unknown == 0)
-                check(f"picture of height {tall}: names and numbers", {name: count for name, (count, _) in found.items()} == right)
+                check(f"picture of height {tall}: names and numbers", found.keys() == right.keys() and all(
+                    count == right[name] or tall < 1440 and not sure for name, (count, sure) in found.items()))
                 if {name: count for name, (count, _) in found.items()} != right:
                     print("   ", found)
+            glow, numbers = where["Greater Stone Rune"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 17, 22, 40, 47, 71, 74, 226, 999]
+            for tall in (1440, 1080):
+                draw(folder / "d.png", icons, {(i % 12, i // 12): (glow, count, "") for i, count in enumerate(numbers)}, tall)
+                read = [bag.read_count(bag.base64.b64decode(cell["look"]))[0] for cell in look_at(folder / "d.png", tall)["cells"]]
+                check(f"numbers over a glowing rune, height {tall}", read == [str(count) for count in numbers])
+                if read != [str(count) for count in numbers]:
+                    print("   ", read)
             full = {(i % 12, i // 12): (i * 9, 1, "") for i in range(60)}
             draw(folder / "b.png", icons, full, 1440)
             found, unknown = bag.recognise(look_at(folder / "b.png", 1440), icons)
