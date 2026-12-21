@@ -8,6 +8,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyTitle("PoE Item Compare Setup")]
+
 static class SetupProgram
 {
     public const string AppName = "PoE Item Compare";

@@ -26,6 +26,7 @@ PYTHON = pathlib.Path(sys.base_prefix)
 FRAMEWORK = pathlib.Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319")
 CSC = FRAMEWORK / "csc.exe"
 APP_EXE = "PoE Item Compare.exe"
+OVERLAY_EXE = "PoE Item Compare Overlay.exe"  # The same name is in Launcher.cs.
 SETUP_EXE = "PoE Item Compare Setup.exe"
 UPDATE_EXE = "PoE.Item.Compare.Update.exe"  # The same name is in Update.cs.
 COMPONENTS = "components.txt"
@@ -37,10 +38,10 @@ POB_EXCLUDED_FILES = {"settings.xml", "imgui.ini", "first.run"}
 LIB_EXCLUDED = {"test", "idlelib", "ensurepip", "venv", "turtledemo", "pydoc_data", "site-packages", "__pycache__", "lib2to3"}
 
 
-def compile_exe(source, output, icon):
+def compile_exe(source, output, icon, manifest="app.manifest"):
     command = [
         str(CSC), "/nologo", "/target:winexe", "/optimize+", "/platform:x64", "/codepage:65001",
-        f"/out:{output}", f"/win32icon:{icon}", f"/win32manifest:{INSTALLER / 'app.manifest'}",
+        f"/out:{output}", f"/win32icon:{icon}", f"/win32manifest:{INSTALLER / manifest}",
         "/r:System.dll", "/r:System.Core.dll", "/r:Microsoft.CSharp.dll", "/r:System.Web.Extensions.dll", "/r:System.Drawing.dll",
         "/r:System.Windows.Forms.dll", f"/r:{FRAMEWORK / 'System.IO.Compression.dll'}", str(source),
         str(INSTALLER / "Version.cs"), str(INSTALLER / "Lang.cs"),
@@ -185,10 +186,11 @@ def main():
     stub = BUILD / "setup_stub.exe"
     compile_exe(INSTALLER / "Launcher.cs", app, icon)
     compile_exe(INSTALLER / "Setup.cs", stub, icon)
+    compile_exe(INSTALLER / "Overlay.cs", BUILD / OVERLAY_EXE, icon, "overlay.manifest")
     compile_screen_text(BUILD / "ScreenText.exe")
     print("compiled", flush=True)
 
-    own = [(app, APP_EXE), (BUILD / "ScreenText.exe", "app/ScreenText.exe"), *source_files(), *i18n_files()]
+    own = [(app, APP_EXE), (BUILD / OVERLAY_EXE, f"app/{OVERLAY_EXE}"), (BUILD / "ScreenText.exe", "app/ScreenText.exe"), *source_files(), *i18n_files()]
     parts = {"runtime": list(runtime_files()), **{copy: list(pob_copy_files(copy)) for copy in POB_COPIES}}
     hashes = {name: component_hash(files) for name, files in parts.items()}
     path_file = {"runtime/python314._pth": "Lib\r\nDLLs\r\n.\r\n"}

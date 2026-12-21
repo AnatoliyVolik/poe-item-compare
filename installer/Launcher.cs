@@ -10,6 +10,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyTitle("PoE Item Compare")]
+
 static class Program
 {
     public const string AppName = "PoE Item Compare";
@@ -59,7 +61,7 @@ sealed class Tray : ApplicationContext
     readonly Control ui = new Control();
     readonly ToolStripMenuItem status = new ToolStripMenuItem(Lang.T("Запуск...", "Starting...", "Запуск..."));
     readonly string appDir = Path.Combine(Program.BaseDir, "app");
-    readonly string python = Path.Combine(Program.BaseDir, "runtime", "python.exe");
+    readonly string overlay = Path.Combine(Program.BaseDir, "app", "PoE Item Compare Overlay.exe");
     readonly string logPath = Path.Combine(Program.BaseDir, "overlay.log");
     readonly string gamePath = Path.Combine(Program.BaseDir, "game.txt");
     readonly ToolStripMenuItem updateItem = new ToolStripMenuItem(Lang.T("Доступне оновлення", "Update available", "Доступно обновление"));
@@ -324,7 +326,7 @@ sealed class Tray : ApplicationContext
                 log.AutoFlush = true;
             }
             ProcessStartInfo info = new ProcessStartInfo();
-            info.FileName = python;
+            info.FileName = overlay;
             info.Arguments = "-I -X utf8 \"" + Path.Combine(appDir, "src", "overlay.py") + "\" --game " + game + " --parent-pid "
                 + Process.GetCurrentProcess().Id;
             info.WorkingDirectory = appDir;
