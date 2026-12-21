@@ -7,7 +7,7 @@ from trade import book_for
 SIDES = 3  # A rare item has up to three prefixes and three suffixes.
 MIN_GAIN = 0.3  # Percent; smaller effects are noise.
 MAX_FILTERS = 12
-STEPS = (0.2, 0.35, 0.55)  # Shares of the gap a search can ask for; a perfect item is hardly ever for sale.
+STEPS = (0.55, 0.75, 0.9)  # Shares of the gap a search can ask for. Checked on the site: cheap, good, expensive.
 RANGE = re.compile(r"\((-?[\d.]+)-(-?[\d.]+)\)")
 
 

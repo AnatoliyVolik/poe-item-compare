@@ -311,8 +311,5 @@ def search_url(item, league, matches, same_base=False):
 def site_url(form, game, league, russian):
     host = "ru.pathofexile.com" if russian else "www.pathofexile.com"
     path = "trade2/search/poe2" if game == "poe2" else "trade/search"
-    # The page loads a group without "disabled" as switched off.
-    for group in (*form["query"].get("filters", {}).values(), *form["query"].get("stats", [])):
-        group["disabled"] = False
     data = json.dumps(form, ensure_ascii=False, separators=(",", ":"))
     return f"https://{host}/{path}/{quote(league)}?q={quote(data, safe=':,')}"
