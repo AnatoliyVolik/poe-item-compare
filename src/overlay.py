@@ -39,6 +39,8 @@ from screen_text import ScreenReader  # noqa: E402
 from settings import ACTIONS, KEYS, Settings  # noqa: E402
 from theme import BG, WARN, age_text, screen_scale, short_verdict  # noqa: E402
 
+ICON = pathlib.Path(__file__).resolve().parent / "icons" / "app.ico"
+
 user32 = C.WinDLL("user32", use_last_error=True)
 kernel32 = C.WinDLL("kernel32", use_last_error=True)
 
@@ -777,10 +779,19 @@ def read_launcher_commands(events):
         pass
 
 
+def set_logo(root):
+    """The program's own icon on every window, instead of the feather of Tk."""
+    try:
+        root.iconbitmap(default=str(ICON))
+    except tk.TclError as error:
+        print(f"icon not set: {error}", flush=True)
+
+
 class Overlay:
     def __init__(self, settings=None):
         self.root = tk.Tk()
         self.root.title("PoE Item Compare")
+        set_logo(self.root)
         self.root.overrideredirect(True)
         self.root.configure(bg=BG)
         self.root.geometry("10x10-3000-3000")
@@ -875,6 +886,8 @@ def main():
         settings.profile = args.profile
     set_language(settings.language)
     C.windll.user32.SetProcessDPIAware()
+    # Without its own name the taskbar groups the window with other Python programs.
+    C.windll.shell32.SetCurrentProcessExplicitAppUserModelID(C.c_wchar_p("AnatoliyVolik.PoEItemCompare"))
     overlay = Overlay(settings)
     events, commands, stop = queue.Queue(), queue.Queue(), threading.Event()
     game = GAMES[args.game]

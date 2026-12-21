@@ -10,7 +10,6 @@ import hashlib
 import os
 import pathlib
 import shutil
-import struct
 import subprocess
 import sys
 import urllib.error
@@ -36,40 +35,6 @@ PREVIOUS = f"https://github.com/AnatoliyVolik/poe-item-compare/releases/latest/d
 POB_EXCLUDED_DIRS = {"builds", "update"}
 POB_EXCLUDED_FILES = {"settings.xml", "imgui.ini", "first.run"}
 LIB_EXCLUDED = {"test", "idlelib", "ensurepip", "venv", "turtledemo", "pydoc_data", "site-packages", "__pycache__", "lib2to3"}
-
-
-def icon_pixels(size):
-    pixels = bytearray()
-    radius = size * 0.2
-    for y in range(size - 1, -1, -1):
-        for x in range(size):
-            cx = min(x + 0.5, size - x - 0.5)
-            cy = min(y + 0.5, size - y - 0.5)
-            inside = not (cx < radius and cy < radius and (radius - cx) ** 2 + (radius - cy) ** 2 > radius ** 2)
-            color = (0x2a, 0x1e, 0x1a, 255) if inside else (0, 0, 0, 0)
-            u, v = (x + 0.5) / size, (y + 0.5) / size
-            if inside and 0.14 <= u <= 0.46 and 0.2 <= v <= 0.8:
-                if (v < 0.5 and abs(u - 0.3) <= (v - 0.2) * 0.55) or (v >= 0.5 and abs(u - 0.3) <= 0.06):
-                    color = (0x80, 0xde, 0x4a, 255)
-            if inside and 0.54 <= u <= 0.86 and 0.2 <= v <= 0.8:
-                if (v > 0.5 and abs(u - 0.7) <= (0.8 - v) * 0.55) or (v <= 0.5 and abs(u - 0.7) <= 0.06):
-                    color = (0x71, 0x71, 0xf8, 255)
-            pixels.extend(color)
-    return bytes(pixels)
-
-
-def write_icon(path):
-    images = []
-    for size in (16, 24, 32, 48, 64):
-        mask_row = ((size + 31) // 32) * 4
-        header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, size * size * 4 + mask_row * size, 0, 0, 0, 0)
-        images.append((size, header + icon_pixels(size) + bytes(mask_row * size)))
-    offset = 6 + 16 * len(images)
-    data = struct.pack("<HHH", 0, 1, len(images))
-    for size, image in images:
-        data += struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(image), offset)
-        offset += len(image)
-    path.write_bytes(data + b"".join(image for _, image in images))
 
 
 def compile_exe(source, output, icon):
@@ -130,6 +95,7 @@ def source_files():
         yield path, f"app/src/atlas/{path.name}"
     for path in sorted((ROOT / "src" / "icons").glob("*.json")):
         yield path, f"app/src/icons/{path.name}"
+    yield ROOT / "src" / "icons" / "app.ico", "app/src/icons/app.ico"
 
 
 def runtime_files():
@@ -214,8 +180,7 @@ def main():
     DIST.mkdir(exist_ok=True)
     for name in (UPDATE_EXE, COMPONENTS):
         (DIST / name).unlink(missing_ok=True)
-    icon = BUILD / "app.ico"
-    write_icon(icon)
+    icon = ROOT / "src" / "icons" / "app.ico"  # Drawn by tools/logo.py.
     app = BUILD / APP_EXE
     stub = BUILD / "setup_stub.exe"
     compile_exe(INSTALLER / "Launcher.cs", app, icon)

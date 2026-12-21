@@ -175,7 +175,11 @@ static class Installer
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
+        SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);  // Explorer rereads icons, so an update shows the new logo.
     }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    static extern void SHChangeNotify(int change, uint flags, IntPtr first, IntPtr second);
 
     static void CreateShortcut(string link, string target, string workDir)
     {

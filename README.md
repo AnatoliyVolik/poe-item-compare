@@ -1,3 +1,5 @@
+<img src="src/icons/logo.png" width="96" alt="Логотип PoE Item Compare">
+
 # PoE Item Compare
 
 Оверлей для Path of Exile 1 і Path of Exile 2: наводиш курсор на предмет у грі, тиснеш клавішу
@@ -51,6 +53,8 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 Вузли дерева атласу PoE 2 взято з файлів гри через [RePoE](https://github.com/repoe-fork/poe2) (ліцензія MIT).
 Звідти ж кольорові відбитки іконок для читання інвентарю (`tools/icon_data.py`).
 Після патча: `python -I tools/atlas_data.py Atlas.json <версія гри>`.
+
+Логотип малює `tools/logo.py`: він пише `src/icons/app.ico` і `src/icons/logo.png`.
 
 ## Збірка
 
