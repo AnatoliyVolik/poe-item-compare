@@ -53,10 +53,12 @@ def main():
         check(f"{game}: own base on request", query(russian, 9, True)["query"]["type"] == base)
         check(f"{game}: similar items may miss one line", default_matches(english["rows"]) == 3
               and stats_of(query(english, 3))[1]["value"] == {"min": 3})
-        url = search_url(russian, "Covens", 3)
+        url, form = search_url(russian, "Covens", 3), query(russian, 3)
+        for group in (*form["query"].get("filters", {}).values(), *form["query"]["stats"]):
+            group["disabled"] = False  # Otherwise the site opens the filters switched off.
         check(f"{game}: address opens the site with the form ({len(url)} chars)",
               url.startswith("https://ru.pathofexile.com/trade" + ("2/search/poe2/" if game == "poe2" else "/search/") + "Covens?q=")
-              and json.loads(unquote(url.split("?q=")[1])) == query(russian, 3) and len(url) < 2000)
+              and json.loads(unquote(url.split("?q=")[1])) == form and len(url) < 2000)
         check(f"{game}: not an item", parse_item("hello", game) is None and parse_item("", game) is None
               and parse_item(None, game) is None)
 

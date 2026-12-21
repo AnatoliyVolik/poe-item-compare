@@ -7,6 +7,7 @@ from trade import book_for
 SIDES = 3  # A rare item has up to three prefixes and three suffixes.
 MIN_GAIN = 0.3  # Percent; smaller effects are noise.
 MAX_FILTERS = 12
+STEPS = (0.2, 0.35, 0.55)  # Shares of the gap a search can ask for; a perfect item is hardly ever for sale.
 RANGE = re.compile(r"\((-?[\d.]+)-(-?[\d.]+)\)")
 
 
@@ -87,8 +88,8 @@ def weights(slot, book):
     return sorted(ranked, key=lambda pair: order[pair[0]])[:MAX_FILTERS]
 
 
-def upgrade_query(slot, game, level=None, budget=None, currency="divine"):
-    """Trade search sorted by what the modifiers are worth to this build."""
+def upgrade_query(slot, game, level=None, budget=None, currency="divine", share=STEPS[1]):
+    """Trade search for the cheapest items that beat the worn one by at least `share` of the gap."""
     found = weights(slot, book_for(game))
     if not found:
         return None
@@ -100,7 +101,9 @@ def upgrade_query(slot, game, level=None, budget=None, currency="divine"):
         filters["req_filters"] = {"filters": {"lvl": {"max": level}}}
     if budget:
         filters["trade_filters"] = {"filters": {"price": {"max": budget, "option": currency}}}
-    group = {"type": "weight", "value": {"min": 1},
+    # An item's sum on the site is its gain over the blank base, in units of the biggest weight.
+    wanted = (max(0, slot["now"]) + slot["gap"] * share) / biggest * 100
+    group = {"type": "weight", "value": {"min": max(1, round(wanted))},
              "filters": [{"id": stat, "value": {"weight": round(weight / biggest * 100, 2)}} for stat, weight in found]}
     return {"query": {"status": {"option": "securable"}, "stats": [group], "filters": filters},
-            "sort": {"statgroup.0": "desc"}}
+            "sort": {"price": "asc"}}

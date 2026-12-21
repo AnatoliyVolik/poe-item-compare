@@ -401,15 +401,16 @@
  "За цим предметом замало даних для графіка": "Not enough data for a chart",
  "Порахувати знову": "Calculate again",
  "Спершу імпортуй персонажа у Path of Building": "Import your character in Path of Building first",
- "Речі будуть упорядковані за користю саме для твого білда": "Items will be sorted by how much they help your build",
  "Ліга ще невідома: ціни не завантажено": "The league is not known yet: prices are not loaded",
  "Рахую кожну можливу властивість для кожного слота...": "Trying every possible modifier in every slot...",
  "Що покращити спершу": "What to improve first",
  "Бюджет на одну річ": "Budget per item",
  "порожньо: без обмеження": "empty: no limit",
  "Немає речей, які можна порівняти": "There are no items to compare",
- "Порівняно з доброю рідкісною річчю на тій самій базі. Унікальні ефекти, камені в гніздах і плани на майбутнє програма не бачить.": "Compared with a good rare on the same base. Unique effects, socketed gems and your future plans are not considered.",
  "ще до +{gain}%": "up to +{gain}% more",
  "Сховати": "Hide",
- "Що шукати": "What to look for"
+ "Що шукати": "What to look for",
+ "Відсоток показує майже ідеальну рідкісну річ на тій самій базі, реальні дають менше. Унікальні ефекти, камені в гніздах і плани на майбутнє програма не бачить.": "The percentage is for a nearly perfect rare on the same base, real ones give less. Unique effects, socketed gems and your future plans are not considered.",
+ "Шукати кращі щонайменше на": "Search for items better by at least",
+ "Спершу найдешевші з достатньо добрих. Якщо нічого не знайшлося, вибери менший відсоток": "Cheapest of the good enough items first. If nothing is found, choose a smaller percentage"
 }

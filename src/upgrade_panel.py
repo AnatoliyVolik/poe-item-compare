@@ -7,7 +7,7 @@ from i18n import t
 from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, RARITY, WARN, Button, Choice, ScrollArea, change_color, field,
                    label, split_name)
 from trade import site_url
-from upgrades import upgrade_query
+from upgrades import STEPS, upgrade_query
 
 SHOWN_MODS = 5
 CURRENCIES = {"poe1": (("divine", "div"), ("chaos", "chaos")), "poe2": (("divine", "div"), ("exalted", "ex"))}
@@ -18,6 +18,7 @@ class UpgradePanel(tk.Frame):
         super().__init__(parent, bg=BG)
         self.fonts, self.send, self.game, self.open_url = fonts, send, game, open_url
         self.found, self.league, self.opened, self.currency = None, None, set(), "divine"
+        self.share = STEPS[1]
         self.stale, self.busy, self.ready = True, False, False
         px = fonts.px
         head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
@@ -43,6 +44,9 @@ class UpgradePanel(tk.Frame):
 
     def pick_currency(self, value):
         self.currency = value
+
+    def pick_share(self, value):
+        self.share = value
 
     def set_ready(self, ready):
         """Gear or build changed: old advice is out of date."""
@@ -81,7 +85,7 @@ class UpgradePanel(tk.Frame):
         elif not self.found:
             text = t("Немає речей, які можна порівняти")
         else:
-            text = t("Порівняно з доброю рідкісною річчю на тій самій базі. Унікальні ефекти, камені в гніздах "
+            text = t("Відсоток показує майже ідеальну рідкісну річ на тій самій базі, реальні дають менше. Унікальні ефекти, камені в гніздах "
                      "і плани на майбутнє програма не бачить.")
         self.note.configure(text=text)
         if self.busy or not self.ready:
@@ -124,12 +128,17 @@ class UpgradePanel(tk.Frame):
                 if abs(value) >= 0.1:
                     label(grid, self.fonts, f"{title} {value:+.1f}%", change_color(value), 13, bold=True).grid(
                         row=row, column=column, sticky="e", padx=(px(12), 0))
+        steps = tk.Frame(box, bg=box["bg"])
+        steps.pack(fill="x", pady=(px(10), 0))
+        label(steps, self.fonts, t("Шукати кращі щонайменше на")).pack(side="left", padx=(0, px(10)))
+        Choice(steps, self.fonts, [(step, f"+{max(1, slot['gap'] * step):.0f}%") for step in STEPS], self.share,
+               self.pick_share).pack(side="left")
         foot = tk.Frame(box, bg=box["bg"])
         foot.pack(fill="x", pady=(px(10), 0))
         find = Button(foot, self.fonts, t("Знайти на торговому сайті"), lambda: self.search(slot), "main")
         find.enable(bool(self.league and slot["mods"]))
         find.pack(side="left")
-        text = (t("Речі будуть упорядковані за користю саме для твого білда") if self.league
+        text = (t("Спершу найдешевші з достатньо добрих. Якщо нічого не знайшлося, вибери менший відсоток") if self.league
                 else t("Ліга ще невідома: ціни не завантажено"))
         label(foot, self.fonts, text, MUTED if self.league else WARN, 12, wrap=360).pack(side="left", padx=px(14))
 
@@ -144,6 +153,7 @@ class UpgradePanel(tk.Frame):
             budget = int(budget) if budget and budget == int(budget) else budget
         except (ValueError, OverflowError):
             budget = None
-        form = upgrade_query(slot, self.game, self.level, budget if budget and budget > 0 else None, self.currency)
+        form = upgrade_query(slot, self.game, self.level, budget if budget and budget > 0 else None,
+                             self.currency, self.share)
         if form:
             self.open_url(site_url(form, self.game, self.league, self.russian))

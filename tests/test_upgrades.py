@@ -56,6 +56,8 @@ def main():
         check("search has the level, the budget and weights", form["filters"]["req_filters"]["filters"]["lvl"]["max"] == level
               and form["filters"]["trade_filters"]["filters"]["price"] == {"max": 5, "option": "divine"}
               and form["stats"][0]["type"] == "weight" and len(form["stats"][0]["filters"]) >= 3)
+        sums = [upgrade_query(top, "poe1", level, share=share)["query"]["stats"][0]["value"]["min"] for share in (0, 0.2, 0.55)]
+        check(f"a bigger improvement needs a bigger sum {sums}", 1 <= sums[0] < sums[1] < sums[2])
         check("the best weight is 100", max(abs(f["value"]["weight"]) for f in form["stats"][0]["filters"]) == 100)
 
         root = tk.Tk()
@@ -74,6 +76,8 @@ def main():
         panel.search(top)
         sent_form = json.loads(unquote(urls[0].split("?q=")[1]))["query"]
         check("search opens with the typed budget", sent_form["filters"]["trade_filters"]["filters"]["price"]["max"] == 2.5)
+        check("every filter group is switched on", all(group["disabled"] is False for group in
+                                                       (*sent_form["filters"].values(), *sent_form["stats"])))
         root.destroy()
     print(f"\nfailed: {checks.count(False)}")
     return 1 if False in checks else 0
