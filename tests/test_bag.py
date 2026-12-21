@@ -101,6 +101,13 @@ def main():
     cell = {"x": 0, "y": 0, "look": bag.base64.b64encode(bytes(
         value for y in range(72) for x in range(72) for value in icons.fine[where["Divine Orb"]][(y // 3 * 24 + x // 3) * 4:][:3])).decode()}
     check("a number that was not read asks for a look", bag.recognise({"cells": [cell], "marks": []}, icons) == ({"Divine Orb": [1, False]}, 0))
+    lit = []
+    for y in range(72):
+        for x in range(72):
+            *colour, alpha = icons.fine[where["Artificer's Shard"]][(y // 3 * 24 + x // 3) * 4:][:4]
+            lit += [min(255, int(part * 1.27 + (1 - alpha / 255) * under)) for part, under in zip(colour, (5, 35, 3))]
+    index, sure = icons.find(bytes(lit), 0)
+    check("a thing lit up under the cursor", index == where["Artificer's Shard"] and sure)
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         if READER.is_file():

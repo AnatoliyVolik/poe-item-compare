@@ -215,7 +215,7 @@ class FarmPanel(tk.Frame):
         self.bag["sum"].pack(anchor="w", pady=(px(8), px(4)))
         notes = []
         if self.bag["unknown"]:
-            notes.append(t("Не впізнано клітинок: {count}. Спорядження й унікальні речі додавай через {key}.",
+            notes.append(t("Не впізнано клітинок: {count}. Якщо їх закрила підказка гри, прибери курсор з інвентарю й зроби знімок ще раз. Спорядження й унікальні речі додавай через {key}.",
                            count=self.bag["unknown"], key=self.key))
         if log.before:
             notes.append(t("Речі, що були на початку, вже відняті."))

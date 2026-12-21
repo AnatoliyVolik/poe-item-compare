@@ -121,15 +121,16 @@ def difference(cell, icon, side, hidden):
     """How far the cell is from the icon laid over the cell's own background; about 1 for a cell without it."""
     clear = [k for k in range(side * side) if icon[k * 4 + 3] < 20 and k not in hidden]
     ground = [sum(cell[k * 3 + i] for k in clear) / len(clear) for i in range(3)] if len(clear) >= side * side // 40 else (4, 4, 40)
+    pairs = [(icon[k * 4 + i], cell[k * 3 + i], ground[i], 1 - icon[k * 4 + 3] / 255)
+             for k in range(side * side) if k not in hidden for i in range(3)]
+    # The game lights up the thing under the cursor, so the icon may be brighter than its sample.
+    size = sum(own * own for own, _, _, _ in pairs)
+    light = min(1.4, max(1, sum(own * (seen - see * under) for own, seen, under, see in pairs) / size)) if size else 1
     error = contrast = 0
-    for k in range(side * side):
-        if k in hidden:
-            continue
-        see = 1 - icon[k * 4 + 3] / 255
-        for i in range(3):
-            wanted = icon[k * 4 + i] + see * ground[i]
-            error += (wanted - cell[k * 3 + i]) ** 2
-            contrast += (wanted - ground[i]) ** 2
+    for own, seen, under, see in pairs:
+        wanted = own * light + see * under
+        error += (wanted - seen) ** 2
+        contrast += (wanted - under) ** 2
     return math.sqrt(error / contrast) if contrast else 9
 
 

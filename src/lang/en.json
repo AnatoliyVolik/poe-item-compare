@@ -471,7 +471,7 @@
  "Час на мапу": "Time per map",
  "Нового немає: усе або вже було на початку, або пропускається.": "Nothing new: everything was there at the start or is skipped.",
  "Знайомих речей не видно.": "No known items are visible.",
- "Не впізнано клітинок: {count}. Спорядження й унікальні речі додавай через {key}.": "Cells not recognised: {count}. Add gear and unique items with {key}.",
+ "Не впізнано клітинок: {count}. Якщо їх закрила підказка гри, прибери курсор з інвентарю й зроби знімок ще раз. Спорядження й унікальні речі додавай через {key}.": "Cells not recognised: {count}. If a game tooltip covered them, move the mouse off the inventory and take the look again. Add gear and unique items with {key}.",
  "Речі, що були на початку, вже відняті.": "Items that were there at the start are already subtracted.",
  "Разом: {price}": "Total: {price}",
  "Запускати лічильник, коли заходжу на мапу": "Start the timer when I enter a map",
