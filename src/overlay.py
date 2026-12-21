@@ -876,7 +876,7 @@ def main():
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
     window.upgrades.set_league(store.book and store.book.league)
-    window.farm.set_book(store.book)
+    window.set_book(store.book)
 
     def keep_prices():
         while not stop.is_set():
@@ -951,7 +951,7 @@ def main():
                 elif kind == "prices_loaded":
                     window.prices.set_book(store.book, store.error)
                     window.upgrades.set_league(store.book and store.book.league)
-                    window.farm.set_book(store.book)
+                    window.set_book(store.book)
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":

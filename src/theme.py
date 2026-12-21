@@ -78,7 +78,15 @@ def dark_title_bar(window):
         C.windll.dwmapi.DwmSetWindowAttribute(C.c_void_p(hwnd), attribute, C.byref(data), C.sizeof(data))
 
 
+def cyrillic_shortcut(event):
+    """Tk knows Ctrl+V and the like only by their Latin letters; other layouts are told by the key itself."""
+    action = {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>", 90: "<<Undo>>"}.get(event.keycode)
+    if action and event.keysym.lower() not in tuple("vcxaz") and hasattr(event.widget, "event_generate"):
+        event.widget.event_generate(action)
+
+
 def install_styles(root, fonts):
+    root.bind_all("<Control-KeyPress>", cyrillic_shortcut)
     style = ttk.Style(root)
     style.theme_use("clam")
     px = fonts.px

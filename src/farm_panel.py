@@ -3,11 +3,10 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from farm import clock_text, per_hour, total
+from farm import MECHANICS, clock_text, mechanic_key, per_hour, total
 from i18n import t
 from theme import BAD, BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Button, Choice, ScrollArea, field, label
 
-STRATEGIES = ("Мапи", "Експедиція", "Ритуал", "Розлом", "Деліріум", "Безодня", "Делв", "Гайст", "Боси")
 UNITS = {"poe1": (("divine", "div"), ("chaos", "chaos")), "poe2": (("divine", "div"), ("exalted", "ex"))}
 SHOWN_SESSIONS = 15
 
@@ -26,7 +25,7 @@ class FarmPanel(tk.Frame):
         self.run.pack(side="right")
         label(head, fonts, t("Що фармиш")).pack(side="left", padx=(0, px(10)))
         self.name = tk.StringVar(self, value=t(log.active["name"] if log.active else "Мапи"))
-        self.chooser = ttk.Combobox(head, textvariable=self.name, values=[t(name) for name in STRATEGIES], width=22,
+        self.chooser = ttk.Combobox(head, textvariable=self.name, values=[t(name) for name in MECHANICS], width=22,
                                     style="Dark.TCombobox", font=fonts.get(13))
         self.chooser.pack(side="left")
         self.chooser.bind("<<ComboboxSelected>>", lambda _: (self.chooser.selection_clear(), self.renamed()))
@@ -76,9 +75,21 @@ class FarmPanel(tk.Frame):
         return ("−" if value < 0 else "") + self.book.format(abs(value)) if value else "0"
 
     def current_name(self):
-        """Known strategies are saved in the language of the source, so a new language does not split their totals."""
-        name = self.name.get().strip() or t("Мапи")
-        return next((key for key in STRATEGIES if t(key) == name), name)
+        return mechanic_key(self.name.get().strip() or t("Мапи"))
+
+    def set_strategies(self, titles):
+        self.chooser.configure(values=[t(name) for name in MECHANICS] + [name for name in titles if name not in MECHANICS])
+        if self.log.active:
+            self.name.set(t(self.log.active["name"]))
+
+    def choose(self, title):
+        """Picks what to farm next; False while a session with loot is open under another name."""
+        active = self.log.active
+        if active and active["items"] and active["name"] != mechanic_key(title):
+            return False
+        self.name.set(title)
+        self.renamed()
+        return True
 
     def renamed(self):
         self.log.rename(self.current_name())

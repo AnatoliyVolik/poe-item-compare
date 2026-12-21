@@ -1,4 +1,4 @@
-"""One window with three tabs: gear, prices and settings."""
+"""The main window with all tabs."""
 import tkinter as tk
 from tkinter import ttk
 
@@ -13,6 +13,8 @@ from maps import MapRules
 from notes import Notes, NotesPanel
 from price_panel import PricePanel
 from settings import KEYS
+from strategies import Strategies
+from strategy_panel import StrategyPanel
 from trade_panel import TradePanel
 from upgrade_panel import UpgradePanel
 from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
@@ -20,7 +22,7 @@ from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, Scroll
 
 WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
-        ("farm", "Фарм"), ("notes", "Нотатки"),        ("settings", "Налаштування"))
+        ("farm", "Фарм"), ("strategies", "Стратегії"), ("notes", "Нотатки"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
              ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
@@ -115,7 +117,8 @@ class SettingsPanel(tk.Frame):
 
 
 class MainWindow:
-    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None):
+    def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None,
+                 strategies_path=None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -124,7 +127,7 @@ class MainWindow:
         self.win.withdraw()
         self.win.title(title)
         self.win.configure(bg=BG)
-        self.win.minsize(px(700), px(440))
+        self.win.minsize(px(790), px(440))
         self.win.attributes("-topmost", True)
         self.win.protocol("WM_DELETE_WINDOW", self.win.withdraw)
         self.win.bind("<Escape>", lambda _: self.win.withdraw())
@@ -156,10 +159,19 @@ class MainWindow:
         self.prices = PricePanel(holder, self.fonts)
         self.trade = TradePanel(holder, self.fonts)
         self.maps = MapPanel(holder, self.fonts, map_rules or MapRules(GAMES[game].user_dir / "maps.json"))
-        self.farm = FarmPanel(holder, self.fonts, farm or FarmLog(GAMES[game].user_dir / "farm.json"), game)
+        farm = farm or FarmLog(GAMES[game].user_dir / "farm.json")
+        self.farm = FarmPanel(holder, self.fonts, farm, game)
+        store = Strategies(strategies_path or GAMES[game].user_dir / "strategies.json", game)
+
+        def titles_changed():
+            self.farm.set_strategies([item["title"] for item in store.items])
+
+        self.strategies = StrategyPanel(holder, self.fonts, store, farm, self.farm_strategy, titles_changed)
+        titles_changed()
         self.notes = NotesPanel(holder, self.fonts, notes or Notes(GAMES[game].user_dir / "notes.json"), note_changed)
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
-        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps, "farm": self.farm, "notes": self.notes,
+        self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps, "farm": self.farm,
+                      "strategies": self.strategies, "notes": self.notes,
                       "settings": self.options}
         self.show_hints()
         self.select("gear")
@@ -196,8 +208,18 @@ class MainWindow:
         for page in self.pages.values():
             page.pack_forget()
         self.pages[name].pack(fill="both", expand=True)
-        if name in ("upgrades", "maps"):
+        if name in ("upgrades", "maps", "strategies"):
             self.pages[name].opened_tab()
+
+    def set_book(self, book):
+        self.farm.set_book(book)
+        self.strategies.set_book(book)
+
+    def farm_strategy(self, title):
+        if not self.farm.choose(title):
+            return False
+        self.select("farm")
+        return True
 
     def present(self, name):
         self.select(name)

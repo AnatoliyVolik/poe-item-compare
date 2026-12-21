@@ -2,10 +2,17 @@
 import time
 import uuid
 
+from i18n import t
 from storage import read_json, write_json
 
+MECHANICS = ("Мапи", "Експедиція", "Ритуал", "Розлом", "Деліріум", "Безодня", "Делв", "Гайст", "Боси")
 MAX_PAST = 200
 BEAT_SECONDS = 60
+
+
+def mechanic_key(name):
+    """Known mechanics are saved in the language of the source, so a new language does not split their totals."""
+    return next((key for key in MECHANICS if t(key) == name), name)
 
 
 def valid(session):
@@ -67,6 +74,13 @@ class FarmLog:
         if self.active and name and name != self.active["name"]:
             self.active["name"] = name
             self.save()
+
+    def rename_all(self, old, new):
+        """A strategy got another title: its sessions follow."""
+        for session in [*self.past, *([self.active] if self.active else [])]:
+            if session["name"] == old:
+                session["name"] = new
+        self.save()
 
     def finish(self):
         self.pause()

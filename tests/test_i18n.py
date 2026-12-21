@@ -65,6 +65,7 @@ def main():
             check(f"{language}: slot name", slot_label("Ring 1") == ring)
             for game in ("poe1", "poe2"):
                 window = MainWindow(root, "x", Settings(pathlib.Path(folder) / "ui.json"), lambda c: None, lambda: None, game=game)
+                window.strategies.start_form()
                 texts_seen = [text for text in shown_texts(window.win) if text not in dict(i18n.LANGUAGES).values()
                               and not text.startswith("Мова / Language")]
                 window.farm.name.set(i18n.t("Ритуал"))
