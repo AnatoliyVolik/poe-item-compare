@@ -116,5 +116,6 @@ def per_hour(value, seconds):
 
 
 def clock_text(seconds):
-    minutes = int(seconds // 60)
-    return f"{minutes // 60}:{minutes % 60:02d}"
+    """Hours:minutes:seconds."""
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes // 60}:{minutes % 60:02d}:{seconds:02d}"

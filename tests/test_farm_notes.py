@@ -56,7 +56,7 @@ def main():
         (path / "bad.json").write_text(broken, encoding="utf-8")
         bad = FarmLog(path / "bad.json")
         check(f"broken farm file: {broken[:20]!r}", bad.active is None and bad.past == [] and Notes(path / "bad.json").snippets == [])
-    check("clock", clock_text(3720) == "1:02" and per_hour(1, 1) == 6)
+    check("clock", clock_text(3725.9) == "1:02:05" and per_hour(1, 1) == 6)
 
     item = {"name": "Orb", "value": 120, "trend": [0, None, 10, 20]}
     change, points = trend_of(item)
