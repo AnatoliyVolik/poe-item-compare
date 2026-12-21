@@ -30,12 +30,19 @@ class ScreenReader:
 
     def read(self, left, top, width, height, timeout=8):
         """OCR lines of a screen area, with positions relative to it. Raises OSError with a reason."""
+        return self._ask(f"{left} {top} {width} {height}", timeout)["lines"]
+
+    def bag(self, left, top, width, height, timeout=8):
+        """Cells of the open inventory in the game window; see bag.recognise."""
+        return self._ask(f"bag {left} {top} {width} {height}", timeout)
+
+    def _ask(self, request, timeout):
         if not self.exe:
             raise OSError("ScreenText.exe не знайдено")
         if self.process is None or self.process.poll() is not None:
             self._start()
         try:
-            self.process.stdin.write(f"{left} {top} {width} {height}\n".encode("ascii"))
+            self.process.stdin.write(f"{request}\n".encode("ascii"))
             self.process.stdin.flush()
             line = self.answers.get(timeout=timeout)
         except queue.Empty:
@@ -48,7 +55,7 @@ class ScreenReader:
             raise OSError("у Windows немає мовного пакета OCR для російської або англійської")
         if "error" in answer:
             raise OSError(answer["error"])
-        return answer["lines"]
+        return answer
 
     def close(self):
         if self.process:

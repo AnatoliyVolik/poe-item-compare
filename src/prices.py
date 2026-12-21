@@ -163,6 +163,11 @@ class PriceBook:
                 return self._entry(name, int(found.group(1)) if found else None, count, russian=russian)
         return None
 
+    def by_name(self, name, count, russian=False):
+        """The entry for an exact English name from poe.ninja, or None."""
+        item = next((item for item in self.items if item["name"] == name), None)
+        return self._entry(fold(LEVEL.sub("", name)), item["level"], count, russian=russian) if item else None
+
     def _best_name(self, text):
         """(name, start, end, unsure) of the best priced name inside one folded line."""
         votes = {}

@@ -1,4 +1,5 @@
 """Loot of farming sessions. Values are kept in the league's primary currency of poe.ninja."""
+import re
 import time
 import uuid
 
@@ -7,6 +8,8 @@ from storage import read_json, write_json
 
 MECHANICS = ("Мапи", "Експедиція", "Ритуал", "Розлом", "Деліріум", "Безодня", "Делв", "Гайст", "Інкурсія", "Боси")
 MAX_PAST = 200
+MAX_SEEN = 60
+HOME = re.compile(r"hideout|town|campsite|heisthub", re.I)
 BEAT_SECONDS = 60
 
 
@@ -15,9 +18,14 @@ def mechanic_key(name):
     return next((key for key in MECHANICS if t(key) == name), name)
 
 
+def is_map(area):
+    return area.startswith(("Map", "ExpeditionLogBook")) and not HOME.search(area)
+
+
 def valid(session):
     try:
         return (isinstance(session["name"], str) and session["seconds"] >= 0 and session["started"] >= 0
+                and session.get("maps", 0) >= 0 and session.get("away", 0) >= 0
                 and bool(session["id"])
                 and all(isinstance(i["title"], str) and i["id"] and i["value"] + i["count"] is not None
                         for i in session["items"]))
@@ -33,13 +41,20 @@ class FarmLog:
         self.active = saved.get("active") if valid(saved.get("active")) else None
         past = saved.get("past")
         self.past = [session for session in past if valid(session)] if isinstance(past, list) else []
-        self.since = None
+        self.auto = saved.get("auto") is True
+        self.stash = saved.get("stash") is not False
+        skip, before = saved.get("skip"), saved.get("before")
+        self.skip = [name for name in skip if isinstance(name, str)] if isinstance(skip, list) else []
+        self.before = ({name: count for name, count in before.items() if isinstance(count, int)}
+                       if isinstance(before, dict) else {})
+        self.since, self.place, self.out_since = None, None, None
         self.beat = clock()
 
     def save(self):
-        active = {**self.active, "seconds": self.seconds()} if self.active else None
+        active = {**self.active, "seconds": self.seconds(), "away": self.away()} if self.active else None
         try:
-            write_json(self.path, {"active": active, "past": self.past})
+            write_json(self.path, {"active": active, "past": self.past, "auto": self.auto, "stash": self.stash,
+                                   "skip": self.skip, "before": self.before})
         except OSError as error:
             print(f"farm log not saved: {error}", flush=True)
         self.beat = self.clock()
@@ -56,6 +71,31 @@ class FarmLog:
     def seconds(self):
         return (self.active["seconds"] if self.active else 0) + (max(0, self.clock() - self.since) if self.running else 0)
 
+    def away(self):
+        """Seconds of the session outside towns and the hideout."""
+        since = self.clock() - self.out_since if self.out_since is not None else 0
+        return (self.active.get("away", 0) if self.active else 0) + max(0, since)
+
+    def _mark(self):
+        """Closes the current stretch outside and opens the next one if the player is there."""
+        if self.active:
+            self.active["away"] = self.away()
+        out = self.running and self.place and not HOME.search(self.place[0])
+        self.out_since = self.clock() if out else None
+        if out and is_map(self.place[0]):
+            seen = self.active.setdefault("seen", [])
+            key = "/".join(self.place)
+            if key not in seen:
+                self.active["maps"] = self.active.get("maps", 0) + 1
+                self.active["seen"] = [*seen, key][-MAX_SEEN:]
+
+    def enter(self, area, seed):
+        """The player came to another area. The same map entered again has the same seed."""
+        self.place = (area, str(seed))
+        self._mark()
+        if self.active:
+            self.save()
+
     def start(self, name):
         """Starts a new session or continues the paused one."""
         if not self.active:
@@ -63,11 +103,13 @@ class FarmLog:
                            "items": []}
         if not self.running:
             self.since = self.clock()
+            self._mark()
         self.save()
 
     def pause(self):
         if self.running:
             self.active["seconds"], self.since = self.seconds(), None
+            self._mark()
             self.save()
 
     def rename(self, name):
@@ -84,7 +126,8 @@ class FarmLog:
 
     def finish(self):
         self.pause()
-        if self.active and self.active["items"]:
+        if self.active and (self.active["items"] or self.active.get("maps")):
+            self.active.pop("seen", None)
             self.past = [self.active, *self.past][:MAX_PAST]
         self.active = None
         self.save()
@@ -108,6 +151,16 @@ class FarmLog:
     def forget(self, session_id):
         self.past = [session for session in self.past if session["id"] != session_id]
         self.save()
+
+    def found(self, counts):
+        """What of the inventory is new: without skipped things and without what lay there at the start."""
+        left = {name: count - self.before.get(name, 0) for name, count in counts.items() if name not in self.skip}
+        return {name: count for name, count in left.items() if count > 0}
+
+    def maps(self, name):
+        """(maps, seconds on them) of all finished sessions of a strategy."""
+        mine = [session for session in self.past if session["name"].casefold() == name.casefold()]
+        return sum(session.get("maps", 0) for session in mine), sum(session.get("away", 0) for session in mine)
 
     def summary(self):
         """[(strategy, sessions, seconds, total)], the best per hour first."""

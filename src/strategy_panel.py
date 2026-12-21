@@ -59,7 +59,9 @@ class StrategyPanel(tk.Frame):
         if not found or not self.book or not self.book.divine or found[2] <= 0:
             return None
         _, sessions, seconds, value = found
-        return {"sessions": sessions, "seconds": int(seconds), "hour": round(per_hour(value, seconds) / self.book.divine, 3)}
+        result = {"sessions": sessions, "seconds": int(seconds), "hour": round(per_hour(value, seconds) / self.book.divine, 3)}
+        maps = self.log.maps(key)[0]
+        return {**result, "maps": maps} if maps else result
 
     def render(self):
         if self.form:
@@ -80,7 +82,8 @@ class StrategyPanel(tk.Frame):
         return t("{amount} div за годину", amount=f"{result['hour']:.2f}".rstrip("0").rstrip("."))
 
     def details(self, result):
-        return t("сесій: {count} · {time}", count=result["sessions"], time=clock_text(result["seconds"]))
+        text = t("сесій: {count} · {time}", count=result["sessions"], time=clock_text(result["seconds"]))
+        return text + (" · " + t("мап: {count}", count=result["maps"]) if result.get("maps") else "")
 
     def card(self, item):
         px, fonts, opened = self.fonts.px, self.fonts, item["id"] in self.opened

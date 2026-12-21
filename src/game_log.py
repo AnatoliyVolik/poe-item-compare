@@ -17,6 +17,10 @@ LEVEL = re.compile(r"^.+ \((\w+)\) is now level (\d+)$")
 LEVEL_RU = re.compile(r"^.+ \(.+\) достигает (\d+) уровня$")
 
 
+AREA = re.compile(r'Generating level \d+ area "([^"]+)" with seed (\d+)')
+RUSSIAN = re.compile(r"Set Source \[[А-Яа-яЁё]")
+
+
 def log_path_for(game_exe):
     return pathlib.Path(game_exe).parent / "logs" / "Client.txt"
 
@@ -87,3 +91,34 @@ class GameLog:
         parts = [t("рівень +{count}", count=levels)] if levels > 0 else []
         parts.append(t("локацій: {count}", count=self.zones))
         return t("Дані могли застаріти ({parts}). Онови білд у PoB і натисни Save.", parts=", ".join(parts))
+
+
+class AreaLog:
+    """Areas the player enters, for the farm counter."""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        size = self.path.stat().st_size
+        self.position = max(0, size - MAX_SCAN_BYTES)
+        self.russian = False
+        self.last = (self._new() or [None])[-1]
+
+    def _new(self):
+        if self.path.stat().st_size < self.position:
+            self.position = 0
+        with open(self.path, "rb") as file:
+            file.seek(self.position)
+            data = file.read()
+        end = data.rfind(b"\n") + 1
+        self.position += end
+        text = data[:end].decode("utf-8", "replace")
+        self.russian = self.russian or bool(RUSSIAN.search(text))
+        return AREA.findall(text)
+
+    def poll(self):
+        """[(area, seed)] entered since the last call; the first call also names the current area."""
+        areas = self._new()
+        if self.last:
+            areas.insert(0, self.last)
+            self.last = None
+        return areas

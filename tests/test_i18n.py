@@ -65,6 +65,7 @@ def main():
             check(f"{language}: slot name", slot_label("Ring 1") == ring)
             for game in ("poe1", "poe2"):
                 window = MainWindow(root, "x", Settings(pathlib.Path(folder) / "ui.json"), lambda c: None, lambda: None, game=game)
+                window.farm.show_bag({}, 2)
                 window.strategies.start_form()
                 if window.strategies.atlas:
                     window.strategies.edit_tree()

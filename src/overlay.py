@@ -19,7 +19,8 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
-from game_log import GameLog, log_path_for  # noqa: E402
+import bag  # noqa: E402
+from game_log import AreaLog, GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from farm import FarmLog  # noqa: E402
 from gear import GearStore, new_entry, reconcile  # noqa: E402
@@ -594,6 +595,24 @@ def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     return price_card(store.book, entries, hovered), entries, box
 
 
+def scan_bag(store, reader, game, russian, area=foreground_area):
+    """One key press: one look at the open inventory. (card, None) for problems, (None, what is there) otherwise."""
+    icons = bag.load(game)
+    if not icons:
+        return message_card(t("Поки лише для PoE 2"), t("Для PoE 1 зразків іконок ще немає, додавай здобич по одній.")), None
+    if not store.book:
+        return message_card(t("Цін ще немає"), t("Зачекай кілька секунд.")), None
+    try:
+        answer = reader.bag(*area())
+        if not answer["cells"] and min(answer["score"]) < 3:
+            return message_card(t("Інвентар не видно"), t("Відкрий інвентар, прибери курсор з речей і натисни ще раз.")), None
+        found, unknown = bag.recognise(answer, icons)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"inventory error: {error}", flush=True)
+        return message_card(t("Екран не прочитано"), str(error), "worse"), None
+    return None, (found, unknown, russian)
+
+
 def price_check(store, text, game):
     """One key press: (card, None) for currency and problems, (None, details for the window) for gear."""
     item = parse_item(text, game)
@@ -619,6 +638,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
     registered = False
     busy = []
     asked_switch = None
+    areas = None
     try:
         engine = Engine(profile, game=game, map_rules=map_rules)
         engine.refresh()
@@ -644,6 +664,11 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
             if active and use_log and engine.log is None:
                 engine.attach_log(game_exe)
                 use_log = engine.log is not None
+                if use_log:
+                    try:
+                        areas = AreaLog(engine.log.path)
+                    except OSError as error:
+                        print(f"areas unavailable: {error}", flush=True)
             if active != registered:
                 registered = active
                 if active:
@@ -667,6 +692,13 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                 except Exception as error:  # PoB may still be writing the file.
                     print(f"build reload failed: {error}", flush=True)
                 engine.poll_log()
+                if areas:
+                    try:
+                        for place in areas.poll():
+                            events.put(("area", place))
+                    except OSError as error:
+                        print(f"areas unavailable: {error}", flush=True)
+                        areas = None
             while user32.PeekMessageW(C.byref(message), None, 0, 0, PM_REMOVE):
                 if message.message == WM_HOTKEY:
                     x, y = cursor_position()
@@ -698,6 +730,12 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         continue
                     if message.wParam == 8:
                         events.put(("notes", foreground_area()))
+                        continue
+                    if message.wParam == 9:
+                        events.put(("hide", None))
+                        time.sleep(0.08)
+                        card, found = scan_bag(store, reader, game, bool(areas and areas.russian))
+                        events.put(("bag", found) if found else ("card", (card, x, y)))
                         continue
                     if engine.path is None:
                         card = message_card(t("Немає білду"), t("Імпортуй персонажа в Path of Building і натисни Save."))
@@ -894,7 +932,7 @@ def main():
     print("This product isn't affiliated with or endorsed by Grinding Gear Games in any way.", flush=True)
     print("The clipboard is read once per key press.", flush=True)
     if not args.no_log:
-        print("Client.txt is read only to remind about outdated data (turn off: --no-log).", flush=True)
+        print("Client.txt is read only to count maps and to remind about outdated data (turn off: --no-log).", flush=True)
     print(f"Game: {game.name}. Loading the build...", flush=True)
 
     def tick():
@@ -917,6 +955,11 @@ def main():
                     overlay.show({"prices": [], "note": text, "tone": "better", "title": "",
                                   "hovered": {"title": f"+ {entry['title']}{count}",
                                               "price": store.book.price_label(entry)}}, x, y)
+                elif kind == "bag":
+                    window.farm.show_bag(*value)
+                    window.present("farm")
+                elif kind == "area":
+                    window.farm.entered(*value)
                 elif kind == "ready":
                     print(f"BUILD {value}", flush=True)
                     keys = [f"{settings.keys[action]} {t(text)}" for action, text in KEY_HINTS[:5]]

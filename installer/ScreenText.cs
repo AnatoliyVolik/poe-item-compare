@@ -1,6 +1,7 @@
 // Reads text from a screen area with the OCR built into Windows. Nothing leaves this computer and
 // no picture is saved. One request per line on standard input: "left top width height";
-// one JSON line per answer. "--file <image>" reads a picture instead (used by the tests).
+// one JSON line per answer. "bag left top width height" describes the open inventory instead (Bag.cs).
+// "--file <image>" reads a picture instead (used by the tests).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -36,6 +37,13 @@ static class ScreenText
             OcrEngine engine = OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language(tag));
             if (engine != null) Engines.Add(engine);
         }
+        if (args.Length == 5 && args[0] == "--bag")
+        {
+            CultureInfo plain = CultureInfo.InvariantCulture;
+            using (Bitmap picture = new Bitmap(args[1]))
+                output.WriteLine(Bag.Read(picture, double.Parse(args[2], plain), double.Parse(args[3], plain), double.Parse(args[4], plain)));
+            return 0;
+        }
         if (args.Length == 2 && args[0] == "--file")
         {
             using (Bitmap picture = new Bitmap(args[1])) output.WriteLine(Read(picture));
@@ -46,13 +54,14 @@ static class ScreenText
         {
             try
             {
-                string[] parts = line.Split(' ');
+                bool bag = line.StartsWith("bag ");
+                string[] parts = (bag ? line.Substring(4) : line).Split(' ');
                 Rectangle area = new Rectangle(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]), int.Parse(parts[3]));
                 using (Bitmap picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb))
                 {
                     using (Graphics graphics = Graphics.FromImage(picture))
                         graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
-                    output.WriteLine(Read(picture));
+                    output.WriteLine(bag ? Bag.Read(picture, area.Height, Bag.Left(area.Width, area.Height), Bag.Top(area.Height)) : Read(picture));
                 }
             }
             catch (Exception error)

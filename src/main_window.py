@@ -24,7 +24,7 @@ WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
         ("farm", "Фарм"), ("strategies", "Стратегії"), ("notes", "Нотатки"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
-             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"))
+             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
              ("details", "Показати детально", "Усі показники, що зміняться"),
              ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
@@ -32,6 +32,7 @@ KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірш�
              ("trade", "Оцінити річ", "Ціна предмета або пошук схожих на торговому сайті"),
              ("craft", "Що скрафтити", "Які властивості дадуть цій речі найбільше"),
              ("farm", "Додати у фарм", "Рахує здобич і прибуток за годину"),
+             ("bag", "Порахувати сумку", "Знімок відкритого інвентарю: що знайдено і скільки коштує"),
              ("notes", "Показати нотатку", "Твій текст поверх гри; ще раз: сховати"))
 
 
@@ -188,7 +189,7 @@ class MainWindow:
         label(self.hints, self.fonts, t("У грі:"), MUTED, 12).pack(side="left", padx=(0, px(10)))
         self.trade.set_key(self.settings.keys["trade"])
         self.maps.set_key(self.settings.keys["compare"])
-        self.farm.set_key(self.settings.keys["farm"])
+        self.farm.set_key(self.settings.keys["farm"], self.settings.keys["bag"])
         self.notes.set_key(self.settings.keys["notes"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")

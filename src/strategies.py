@@ -50,6 +50,9 @@ def checked_result(value):
         if isinstance(number, bool) or not isinstance(number, (int, float)) or abs(number) > limit or not math.isfinite(number):
             return None
         result[name] = number
+    maps = value.get("maps")
+    if type(maps) is int and 0 < maps < 1_000_000:
+        result["maps"] = maps
     return result if result["sessions"] >= 1 and result["seconds"] > 0 else None
 
 
