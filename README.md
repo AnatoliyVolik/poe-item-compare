@@ -44,6 +44,11 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 (GitHub Actions), а програма завантажує готовий файл звідти. Текст з екрана розпізнає Windows на твоєму ПК,
 знімок не зберігається і нікуди не надсилається.
 
+## Дерево атласу
+
+Вузли дерева атласу PoE 2 взято з файлів гри через [RePoE](https://github.com/repoe-fork/poe2) (ліцензія MIT).
+Після патча: `python -I tools/atlas_data.py Atlas.json <версія гри>`.
+
 ## Збірка
 
 Потрібні Python 3, .NET Framework 4 (`csc.exe`) і портативні копії Path of Building у `vendor/pob` та `vendor/pob2`.

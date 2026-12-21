@@ -66,6 +66,8 @@ def main():
             for game in ("poe1", "poe2"):
                 window = MainWindow(root, "x", Settings(pathlib.Path(folder) / "ui.json"), lambda c: None, lambda: None, game=game)
                 window.strategies.start_form()
+                if window.strategies.atlas:
+                    window.strategies.edit_tree()
                 texts_seen = [text for text in shown_texts(window.win) if text not in dict(i18n.LANGUAGES).values()
                               and not text.startswith("Мова / Language")]
                 window.farm.name.set(i18n.t("Ритуал"))

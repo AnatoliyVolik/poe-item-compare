@@ -126,6 +126,8 @@ def source_files():
             yield path, f"app/src/{path.name}"
     for path in sorted((ROOT / "src" / "lang").glob("*.json")):
         yield path, f"app/src/lang/{path.name}"
+    for path in sorted((ROOT / "src" / "atlas").glob("*.json")):
+        yield path, f"app/src/atlas/{path.name}"
 
 
 def runtime_files():

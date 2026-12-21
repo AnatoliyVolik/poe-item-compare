@@ -4,12 +4,15 @@ import webbrowser
 from tkinter import ttk
 from urllib.parse import urlparse
 
+from atlas import BRANCHES, load
+from atlas_view import TreeCanvas, TreePage
 from farm import MECHANICS, clock_text, mechanic_key, per_hour
 from i18n import t
 from strategies import encode, safe_link
 from theme import (BG, FG, GOLD, INK, LINE, MUTED, PANEL, RAISED, WARN, Button, ScrollArea, field, label)
 
 TEXTS = (("nodes", "Вузли атласу по порядку"), ("setup", "Мапи, таблички й витрати"), ("tips", "Що підбирати і поради"))
+TREE_TEXTS = (("nodes", "Вибрані бонуси й нотатки до дерева"), *TEXTS[1:])
 PROBLEMS = {"another game": "Ця стратегія для іншої гри. Переключи гру в меню програми.",
             "damaged code": "Код пошкоджений: скопіюй його ще раз повністю."}
 
@@ -18,9 +21,10 @@ class StrategyPanel(tk.Frame):
     def __init__(self, parent, fonts, store, log, farm_it, changed=lambda: None, open_url=webbrowser.open):
         super().__init__(parent, bg=BG)
         self.fonts, self.store, self.log, self.farm_it, self.changed = fonts, store, log, farm_it, changed
+        self.atlas, self.page = load(store.game), None
         self.open_url, self.book, self.opened, self.asked, self.form = open_url, None, set(), None, None
         px = fonts.px
-        head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
+        self.head = head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
         head.pack(fill="x")
         self.new = Button(head, fonts, t("Нова стратегія"), self.start_form, "main")
         self.new.pack(side="right", anchor="n", padx=(px(8), 0))
@@ -36,6 +40,10 @@ class StrategyPanel(tk.Frame):
 
     def say(self, text="", color=MUTED):
         self.note.configure(fg=color, text=text or t("Запиши, як ти фармиш, і поділися кодом. Прибуток береться з вкладки «Фарм»."))
+
+    def texts(self, item=None):
+        """Without a tree the nodes are written down as text; older cards may have only that."""
+        return TREE_TEXTS if self.atlas and (item is None or item["tree"]) else TEXTS
 
     def set_book(self, book):
         self.book = book
@@ -101,13 +109,24 @@ class StrategyPanel(tk.Frame):
         if mine and item["result"]:
             label(box, fonts, t("Автор пише: {income} ({details})", income=self.money(item["result"]),
                                 details=self.details(item["result"])), MUTED, 12).pack(anchor="w", pady=(px(6), 0))
-        for name, title in TEXTS:
+        taken = self.atlas.valid(item["tree"]) if self.atlas else []
+        if taken:
+            line = tk.Frame(box, bg=back)
+            line.pack(fill="x", pady=(px(10), px(4)))
+            label(line, fonts, t("Дерево атласу"), GOLD, 13, bold=True).pack(side="left")
+            spent = [f"{t(BRANCHES[branch])} {count}" for branch, count in self.atlas.points(taken).items() if count]
+            label(line, fonts, " · ".join(spent), MUTED, 12, wrap=560).pack(side="left", padx=px(10))
+            show = lambda: self.open_tree(taken, item["title"])  # noqa: E731
+            self.picture(box, taken, 260, show).pack(fill="x")
+        for name, title in self.texts(item):
             if item[name]:
                 label(box, fonts, t(title), GOLD, 13, bold=True).pack(anchor="w", pady=(px(10), px(2)))
                 label(box, fonts, item[name], wrap=740).pack(anchor="w")
         foot = tk.Frame(box, bg=back)
         foot.pack(fill="x", pady=(px(12), 0))
         Button(foot, fonts, t("Фармити"), lambda: self.farm(item), "main").pack(side="left")
+        if taken:
+            Button(foot, fonts, t("Відкрити дерево"), show).pack(side="left", padx=(px(8), 0))
         share = Button(foot, fonts, t("Скопіювати код"), None)
         share.command = lambda: self.share(item, share)
         share.pack(side="left", padx=px(8))
@@ -163,23 +182,66 @@ class StrategyPanel(tk.Frame):
         self.render()
         self.area.to_top()
 
+    def picture(self, parent, taken, height, pressed):
+        """A small drawing of the branches that have points."""
+        canvas = TreeCanvas(parent, self.fonts, self.atlas, taken, self.fonts.px(height), live=False, pressed=pressed)
+        canvas.in_row([branch for branch, count in self.atlas.points(taken).items() if count])
+        return canvas
+
+    def open_tree(self, taken, title, done=None):
+        """Shows the tree over the whole tab; the list or the form waits below."""
+        self.head.pack_forget()
+        self.area.pack_forget()
+        self.page = TreePage(self, self.fonts, self.atlas, taken, title, self.close_tree, done)
+        self.page.pack(fill="both", expand=True)
+
+    def close_tree(self):
+        self.page.destroy()
+        self.page = None
+        self.head.pack(fill="x")
+        self.area.pack(fill="both", expand=True, padx=(self.fonts.px(20), self.fonts.px(6)))
+
     def start_form(self, item=None):
         """The editor; a received strategy is edited as the player's own copy."""
         for child in self.body.winfo_children():
             child.destroy()
         px, fonts = self.fonts.px, self.fonts
-        self.say()
+        self.say(t("Досить назви й дерева, решта за бажанням.") if self.atlas else "")
         self.new.enable(False)
         self.paste.enable(False)
-        self.form = {"item": item if item and item["own"] else None, "old": item, "texts": {}}
+        mine = item if item and item["own"] else None
         old = item or {"title": self.suggested(), "mechanic": "", "author": "", "link": ""}
-        grid = tk.Frame(self.body, bg=BG)
-        grid.pack(fill="x", padx=(0, px(8)))
+        self.form = {"item": mine, "old": item, "texts": {}, "tree": self.atlas.valid(old.get("tree", [])) if self.atlas else []}
+        label(self.body, fonts, t("Назва"), MUTED).pack(anchor="w", pady=(0, px(3)))
+        self.form["title"] = tk.StringVar(self, value=old["title"])
+        self.title_field = field(self.body, fonts, self.form["title"], 30)
+        self.title_field.pack(fill="x", padx=(0, px(8)), ipady=px(4))
+        if self.atlas:
+            line = tk.Frame(self.body, bg=BG)
+            line.pack(fill="x", padx=(0, px(8)), pady=(px(10), px(4)))
+            Button(line, fonts, t("Відкрити дерево"), self.edit_tree, "main").pack(side="right")
+            self.tree_note = label(line, fonts, "", MUTED)
+            self.tree_note.pack(side="left")
+            self.tree_box = tk.Frame(self.body, bg=BG)
+            self.tree_box.pack(fill="x", padx=(0, px(8)))
+        for name, title in self.texts():
+            label(self.body, fonts, t(title), MUTED).pack(anchor="w", pady=(px(8), px(3)))
+            box = tk.Text(self.body, height=3 if self.atlas or name != "nodes" else 6, wrap="word", bg=RAISED, fg=FG,
+                          insertbackground=FG, relief="flat", bd=0, padx=px(10), pady=px(6), font=fonts.get(13), undo=True,
+                          selectbackground=GOLD, selectforeground=INK, highlightthickness=1, highlightbackground=LINE,
+                          highlightcolor=GOLD)
+            box.insert("1.0", item[name] if item else "")
+            box.bind("<Tab>", lambda event: (event.widget.tk_focusNext().focus_set(), "break")[1])
+            box.pack(fill="x", padx=(0, px(8)))
+            self.form["texts"][name] = box
+        self.more = Button(self.body, fonts, t("Механіка, посилання, автор"), self.show_more, "quiet")
+        self.more.pack(anchor="w", pady=(px(8), 0))
+        self.grid_ = grid = tk.Frame(self.body, bg=BG)
         grid.columnconfigure(1, weight=1)
-        for row, (name, title) in enumerate((("title", t("Назва")), ("mechanic", t("Механіка")),
-                                             ("author", t("Автор, необов'язково")), ("link", t("Посилання на гайд або дерево")))):
+        for row, (name, title) in enumerate((("mechanic", t("Механіка")), ("link", t("Посилання на гайд або дерево")),
+                                             ("author", t("Автор, необов'язково")))):
             label(grid, fonts, title, MUTED).grid(row=row, column=0, sticky="w", padx=(0, px(12)), pady=px(4))
-            value = old[name] if name != "author" or self.form["item"] or not item else ""
+            value = old[name] if name != "author" or mine or not item else ""
             variable = self.form[name] = tk.StringVar(self, value=t(value) if name == "mechanic" and value else value)
             if name == "mechanic":
                 entry = ttk.Combobox(grid, textvariable=variable, values=[t(key) for key in MECHANICS], width=24,
@@ -188,24 +250,60 @@ class StrategyPanel(tk.Frame):
             else:
                 entry = field(grid, fonts, variable, 30)
                 entry.grid(row=row, column=1, sticky="ew", pady=px(4), ipady=px(4))
-            if name == "title":
-                self.title_field = entry
-            elif name == "link":
+            if name == "link":
                 self.link_field = entry
-        for name, title in TEXTS:
-            label(self.body, fonts, t(title), MUTED).pack(anchor="w", pady=(px(8), px(3)))
-            box = tk.Text(self.body, height=6 if name == "nodes" else 4, wrap="word", bg=RAISED, fg=FG, insertbackground=FG,
-                          relief="flat", bd=0, padx=px(10), pady=px(6), font=fonts.get(13), undo=True, selectbackground=GOLD,
-                          selectforeground=INK, highlightthickness=1, highlightbackground=LINE, highlightcolor=GOLD)
-            box.insert("1.0", item[name] if item else "")
-            box.pack(fill="x", padx=(0, px(8)))
-            self.form["texts"][name] = box
-        foot = tk.Frame(self.body, bg=BG)
-        foot.pack(fill="x", pady=px(12))
-        Button(foot, fonts, t("Зберегти"), self.store_form, "main").pack(side="left")
-        Button(foot, fonts, t("Скасувати"), self.close_form, "quiet").pack(side="left", padx=px(8))
+        self.foot = tk.Frame(self.body, bg=BG)
+        self.foot.pack(fill="x", pady=px(12))
+        Button(self.foot, fonts, t("Зберегти"), self.store_form, "main").pack(side="left")
+        Button(self.foot, fonts, t("Скасувати"), self.close_form, "quiet").pack(side="left", padx=px(8))
+        if not self.atlas or old["link"] or old["author"]:
+            self.show_more()
+        self.show_tree()
         self.area.to_top()
         self.title_field.focus_set()
+
+    def show_more(self):
+        self.more.pack_forget()
+        self.grid_.pack(fill="x", padx=(0, self.fonts.px(8)), pady=(self.fonts.px(8), 0), before=self.foot)
+
+    def show_tree(self):
+        """The picture in the form, the mechanic it suggests and a line for every bonus to choose."""
+        if not self.atlas:
+            return
+        taken, form = self.form["tree"], self.form
+        self.tree_note.configure(text=t("Дерево атласу · очок: {count}", count=len(taken)) if taken else t("Дерево атласу ще порожнє"))
+        for child in self.tree_box.winfo_children():
+            child.destroy()
+        if taken:
+            self.picture(self.tree_box, taken, 230, self.edit_tree).pack(fill="x")
+        else:
+            tk.Frame(self.tree_box, bg=BG, height=1).pack()
+        if not form["mechanic"].get().strip() or form.get("guess") == form["mechanic"].get():
+            guess = self.atlas.mechanic(taken)
+            form["guess"] = t(guess) if guess else ""
+            form["mechanic"].set(form["guess"])
+        box = form["texts"]["nodes"]
+        lines = [line for line in box.get("1.0", "end-1c").split("\n") if not self.prompt(line)]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        known = "\n".join(lines)
+        lines += [f"{name}: " for name in self.atlas.choices(taken) if name not in known]
+        box.delete("1.0", "end")
+        box.insert("1.0", "\n".join(lines))
+        box.configure(height=min(10, max(3, len(lines))))
+
+    def prompt(self, line):
+        """True for a line the program added and the player left empty."""
+        return line.strip().endswith(":") and any(node.name == line.strip()[:-1] and node.kind == "choice"
+                                                  for node in self.atlas.nodes.values())
+
+    def edit_tree(self):
+        def done(taken):
+            self.form["tree"] = taken
+            self.close_tree()
+            self.show_tree()
+
+        self.open_tree(self.form["tree"], self.form["title"].get().strip() or t("Нова стратегія"), done)
 
     def suggested(self):
         """A name the player already farms under but has not described yet."""
@@ -216,17 +314,22 @@ class StrategyPanel(tk.Frame):
 
     def store_form(self):
         form, old = self.form, self.form["old"]
-        title, link = form["title"].get().strip(), form["link"].get().strip()
+        title = form["title"].get().strip() or (form["mechanic"].get().strip() if form["tree"] else "")
+        link = form["link"].get().strip()
         for entry, bad in ((self.title_field, not title), (self.link_field, bool(link) and not safe_link(link))):
             entry.configure(highlightbackground=WARN if bad else LINE)
             if bad:
+                self.show_more()
                 self.say(t("Впиши назву.") if not title else t("Посилання має починатися з https://"), WARN)
                 entry.focus_set()
                 self.area.to_top()
                 return
         data = {"title": title, "link": link, "author": form["author"].get(), "mechanic": mechanic_key(form["mechanic"].get().strip()),
                 "league": self.book.league if self.book else old["league"] if old else "",
-                **{name: box.get("1.0", "end-1c") for name, box in form["texts"].items()}}
+                **{name: box.get("1.0", "end-1c") for name, box in form["texts"].items()},
+                "tree": form["tree"] if self.atlas else old["tree"] if old else []}
+        if self.atlas:
+            data["nodes"] = "\n".join(line for line in data["nodes"].split("\n") if not self.prompt(line))
         mine = form["item"]
         item = self.store.put(data, mine["id"] if mine else None)
         if mine and mine["title"] != item["title"]:

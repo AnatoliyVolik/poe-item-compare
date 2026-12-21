@@ -5,7 +5,7 @@ import uuid
 from i18n import t
 from storage import read_json, write_json
 
-MECHANICS = ("Мапи", "Експедиція", "Ритуал", "Розлом", "Деліріум", "Безодня", "Делв", "Гайст", "Боси")
+MECHANICS = ("Мапи", "Експедиція", "Ритуал", "Розлом", "Деліріум", "Безодня", "Делв", "Гайст", "Інкурсія", "Боси")
 MAX_PAST = 200
 BEAT_SECONDS = 60
 

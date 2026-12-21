@@ -15,6 +15,7 @@ CODE = re.compile(re.escape(PREFIX) + r"([\w-]+={0,2})")
 MAX_CODE, MAX_JSON = 40_000, 60_000
 LINES = {"title": 60, "mechanic": 40, "league": 60, "author": 40, "date": 10, "link": 400}
 TEXTS = {"nodes": 6000, "setup": 3000, "tips": 3000}
+MAX_NODES = 400
 RESULT = {"sessions": 100_000, "seconds": 1e8, "hour": 1e6}
 
 
@@ -52,6 +53,15 @@ def checked_result(value):
     return result if result["sessions"] >= 1 and result["seconds"] > 0 else None
 
 
+def checked_tree(value):
+    """Ids of atlas nodes in the order they are taken. Whether they exist is decided when the tree is drawn."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_NODES or any(type(key) is not int or not 0 < key < 2 ** 32 for key in value):
+        raise ValueError("damaged code")
+    return list(dict.fromkeys(value))
+
+
 def checked(data, game):
     """A strategy with every field cleaned; ValueError when it is not one."""
     if not isinstance(data, dict) or data.get("game") != game:
@@ -60,6 +70,7 @@ def checked(data, game):
     item.update({name: clean(data.get(name, ""), limit) for name, limit in LINES.items()})
     item.update({name: clean(data.get(name, ""), limit, True) for name, limit in TEXTS.items()})
     item["link"] = safe_link(item["link"])
+    item["tree"] = checked_tree(data.get("tree"))
     item["result"] = checked_result(data.get("result"))
     if not item["title"]:
         raise ValueError("no title")
@@ -68,7 +79,7 @@ def checked(data, game):
 
 def encode(item, result=None):
     """The code to share. `result` is the player's own income: sessions, seconds, div per hour."""
-    data = {name: item[name] for name in ("game", *LINES, *TEXTS) if item.get(name)}
+    data = {name: item[name] for name in ("game", *LINES, *TEXTS, "tree") if item.get(name)}
     if result or item.get("result"):
         data["result"] = result or item["result"]
     packed = zlib.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), 9)
