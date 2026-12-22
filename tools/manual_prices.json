@@ -2,12 +2,35 @@
  "poe2": {
   "league": "Conquerors of Wraeclast",
   "prices": {
+   "Animus Exchange": [1, "Exalted Orb", "2026-12-22"],
+   "Animus Splinters": [1, "Exalted Orb", "2026-12-22"],
+   "Bitter Dead": [1, "Chaos Orb", "2026-12-22"],
+   "Concussive Runes": [1, "Chaos Orb", "2026-12-22"],
+   "Conductive Runes": [1, "Regal Orb", "2026-12-22"],
+   "Detonate Living": [1, "Exalted Orb", "2026-12-22"],
+   "Eternal March": [5, "Exalted Orb", "2026-12-22"],
+   "Explosive Transmutation": [8, "Exalted Orb", "2026-12-22"],
+   "Fist Of Kalguur": [1, "Exalted Orb", "2026-12-22"],
+   "Fragments Of The Past": [1, "Exalted Orb", "2026-12-22"],
+   "Frostflame Nova": [1, "Exalted Orb", "2026-12-22"],
+   "Grim Pillars": [9, "Exalted Orb", "2026-12-22"],
    "Healing Runes": [1, "Regal Orb", "2026-12-22"],
+   "Hollow Shell": [1, "Exalted Orb", "2026-12-22"],
+   "Leylines": [1, "Exalted Orb", "2026-12-22"],
+   "Powered by Verisium": [10, "Exalted Orb", "2026-12-22"],
+   "Rain of Blades": [2, "Exalted Orb", "2026-12-22"],
+   "Remnants of Kalguur": [25, "Exalted Orb", "2026-12-22"],
+   "Repulsion": [8, "Exalted Orb", "2026-12-22"],
+   "Runeforged Blades": [1, "Exalted Orb", "2026-12-22"],
+   "Runic Extraction": [1, "Chaos Orb", "2026-12-22"],
+   "Runic Infusion": [2, "Exalted Orb", "2026-12-22"],
+   "Runic Reprieve": [1, "Exalted Orb", "2026-12-22"],
+   "Scouring Flame": [85, "Exalted Orb", "2026-12-22"],
    "Skyfall": [1, "Regal Orb", "2026-12-22"],
    "Triskelion Cascade": [1, "Exalted Orb", "2026-12-22"],
-   "Runic Reprieve": [1, "Exalted Orb", "2026-12-22"],
-   "Leylines": [1, "Exalted Orb", "2026-12-22"],
-   "Animus Exchange": [1, "Exalted Orb", "2026-12-22"]
+   "Verisium Manifestations": [4, "Exalted Orb", "2026-12-22"],
+   "Voltaic Barrier": [5, "Exalted Orb", "2026-12-22"],
+   "Wardbound Minions": [1, "Exalted Orb", "2026-12-22"]
   }
  }
 }
