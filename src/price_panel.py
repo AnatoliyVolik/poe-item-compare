@@ -164,7 +164,7 @@ class PricePanel(tk.Frame):
         rows = self.rows() if self.book else []
         for item in rows:
             entry = {"total": item["value"], "value": item["value"], "max": item.get("max", item["value"]),
-                     "thin": item["thin"], "unsure": False}
+                     "thin": item["thin"], "unsure": False, "seen": item.get("seen")}
             row = self.table.insert("", "end", text=item["ru"] or item["name"],
                               values=(item["name"] if item["ru"] else "", category_label(item["category"]),
                                       f"{trend_of(item)[0]:+.0f}%" if trend_of(item) else "",

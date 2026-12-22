@@ -35,7 +35,7 @@ CATEGORIES = {
     "LineageSupportGems": "Камені роду", "SoulCores": "Ядра душі", "Idols": "Ідоли", "Runes": "Руни",
     "Expedition": "Експедиція", "Breach": "Розлом: каталізатори", "Verisium": "Експедиція: веризій і сплави",
     "Forgemarks": "Клейма", "Incubator": "Інкубатори", "Invitation": "Запрошення",
-    "UniqueTablets": "Унікальні таблички", "PrecursorTablets": "Таблички",
+    "UniqueTablets": "Унікальні таблички", "Gems": "Рунні камені", "PrecursorTablets": "Таблички",
 }
 
 # Windows OCR mixes look-alike letters of the two alphabets, so both sides are folded the same way.
@@ -115,15 +115,18 @@ class PriceBook:
                     known = self.names.setdefault(fold(LEVEL.sub("", name)), [])
                     if index not in known:
                         known.append(index)
-        # Runeforged gems are rewards too, but poe.ninja does not follow most of them.
-        self.known = list(self.items)
-        for english in dict.fromkeys(runeforged):
-            names = {fold(english), fold(russian[english])}
-            if names.isdisjoint(self.names):
-                self.known.append({"name": english, "ru": russian[english], "level": None, "value": 0, "thin": False,
-                                   "category": "Gems", "unpriced": True})
-                for name in names:
-                    self.names[name] = [len(self.known) - 1]
+        # Runeforged gems are rewards too, but poe.ninja does not follow most of them. Some have a price
+        # that a person looked up on the trade site, with its date ("seen"); the others have none.
+        manual = {raw["name"]: raw for raw in data.get("manual") or []}
+        gems = [{"name": english, "ru": russian[english], "level": None, "value": 0, "thin": False, "category": "Gems",
+                 "gem": True, **manual.get(english, {"unpriced": True})} for english in dict.fromkeys(runeforged)
+                if fold(english) not in self.names and fold(russian[english]) not in self.names]
+        self.items += [gem for gem in gems if "seen" in gem]
+        self.known = self.items + [gem for gem in gems if "unpriced" in gem]
+        for index, gem in enumerate(self.known):
+            if gem.get("gem"):
+                for name in (gem["name"], gem["ru"]):
+                    self.names[fold(name)] = [index]
         self.trigrams = {}
         for name in self.names:
             for part in {name[i:i + 3] for i in range(len(name) - 2)}:
@@ -154,12 +157,15 @@ class PriceBook:
             title = LEVEL.sub("", title)
         return {"title": title, "name": low["name"], "category": low["category"], "count": count,
                 "value": low["value"], "max": high, "total": low["value"] * count,
-                "thin": low["thin"], "unsure": unsure, "trend": trend_of(low), "unpriced": low.get("unpriced", False)}
+                "thin": low["thin"], "unsure": unsure, "trend": trend_of(low), "unpriced": low.get("unpriced", False),
+                "seen": low.get("seen")}
 
     def price_label(self, entry):
         if entry.get("unpriced"):
             return t("без ціни")
         text = self.format(entry["total"])
+        if entry.get("seen"):
+            return f"{text} · {entry['seen'][8:]}.{entry['seen'][5:7]}"
         if entry["max"] > entry["value"] * 1.05:
             text = t("від {price}", price=text)
         elif entry["thin"] or entry["unsure"]:
@@ -261,9 +267,9 @@ class PriceBook:
         single = " " not in name
         if len(before) == 1 and fold(before[0]) in GEM_PREFIXES:
             extra = [w for w in extra if w != before[0]]
-        elif single and items[0].get("unpriced"):
+        elif single and items[0].get("gem"):
             return []  # "Repulsion" alone is an ordinary word.
-        if items[0].get("unpriced"):
+        if items[0].get("gem"):
             if [w for w in extra if not LEVEL_WORD.match(w)]:
                 return []  # Gem names also occur inside descriptions.
             extra = []

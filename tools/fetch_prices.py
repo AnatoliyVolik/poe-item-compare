@@ -13,6 +13,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# Cheapest listings that a person looked up on the trade site: name -> [amount, currency, date].
+# For items poe.ninja does not follow; the trade site must not be polled by programs.
+MANUAL = pathlib.Path(__file__).with_name("manual_prices.json")
 SITE = "https://poe.ninja"
 AGENT = "poe-price-cache/1.0 (+https://github.com/AnatoliyVolik/poe-item-compare)"
 PAUSE = 0.4
@@ -72,6 +75,15 @@ def stash_items(game, data, category, to_primary):
         yield with_trend(entry, min(values, key=lambda found: found[0])[2])
 
 
+def manual_items(table, league, items):
+    """Hand-checked prices of this league at today's currency rates; poe.ninja's own price wins."""
+    if table.get("league") != league:
+        return []
+    known = {item["name"]: item["value"] for item in items}
+    return [{"name": name, "value": amount * known[currency], "seen": seen}
+            for name, (amount, currency, seen) in table["prices"].items() if name not in known and currency in known]
+
+
 def collect(game):
     league = get(f"/{game}/api/economy/leagues")[0]
     items, core, failed = [], None, []
@@ -94,8 +106,10 @@ def collect(game):
     unique = {}
     for item in items:
         unique.setdefault(item["name"], item)
+    table = json.loads(MANUAL.read_text(encoding="utf-8")).get(game, {})
     return {"game": game, "league": league["name"], "updated": int(time.time()), "source": "poe.ninja",
-            "primary": core["primary"], "rates": core["rates"], "failed": failed, "items": list(unique.values())}
+            "primary": core["primary"], "rates": core["rates"], "failed": failed, "items": list(unique.values()),
+            "manual": manual_items(table, league["name"], unique.values())}
 
 
 def main():

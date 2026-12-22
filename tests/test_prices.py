@@ -7,8 +7,10 @@ import json
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
+from fetch_prices import manual_items  # noqa: E402
 from i18n import t  # noqa: E402
+from overlay import price_card  # noqa: E402
 from price_panel import has_best, tag_place  # noqa: E402
 from prices import PriceBook, PriceStore, fold  # noqa: E402
 
@@ -97,6 +99,19 @@ def main():
     copied = "Класс предмета: Камни умений\nРедкость: Камень\nПадение небес\n--------\nУровень: 16"
     check("copied gem: known to the price key only", book.for_item_text(copied, unpriced=True)["unpriced"]
           and book.for_item_text(copied) is None)
+    dated = PriceBook("poe2", {**DATA, "manual": [{"name": "Skyfall", "value": 0.0025, "seen": "2026-12-22"}]})
+    found = dated.find([line(text, y=100 + 60 * i) for i, text in enumerate(combos)])
+    check("hand-checked price comes first and shows its date", found[0]["name"] == "Skyfall"
+          and dated.price_label(found[0]) == "0.75 ex · 22.12" and has_best(found))
+    check("other gems stay without a price", [dated.price_label(e) for e in found[1:]] == [t("без ціни")] * 5)
+    check("dated gem is in the price list", [e["name"] for e in dated.items if e.get("seen")] == ["Skyfall"])
+    check("dated gem inside a description ignored", not dated.find([line("вызывает падение небес вокруг героя")]))
+    table = {"league": "Test", "prices": {"Skyfall": [2, "Exalted Orb", "2026-12-22"], "Divine Orb": [1, "Exalted Orb", "2026-12-22"]}}
+    check("fetcher: today's rate, poe.ninja's own price wins", manual_items(table, "Test", DATA["items"])
+          == [{"name": "Skyfall", "value": 2 / 300, "seen": "2026-12-22"}])
+    check("fetcher: prices of another league are dropped", manual_items(table, "Next", DATA["items"]) == [])
+    card = price_card(book, book.find([line("Умение: Обмен анимой"), line("Умение: Обмен анимой", y=300)]))
+    check("a gem seen twice takes one row in the card", len(card["prices"]) == 1 and not card["best"])
     check("gems without a price stay out of the price list", not any(e.get("unpriced") for e in book.items))
 
     with tempfile.TemporaryDirectory() as folder:

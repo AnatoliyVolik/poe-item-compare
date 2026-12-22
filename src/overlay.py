@@ -559,6 +559,8 @@ def run_gear_command(engine, command, events):
 
 def price_card(book, entries, hovered=None):
     """Card for F7: what is on the screen, most valuable first; a hovered item comes on its own line."""
+    # The marks show every place on the screen; the card needs each reward once.
+    entries = list({(entry["name"], entry["count"]): entry for entry in reversed(entries)}.values())[::-1]
     rows = [{"title": entry["title"] + (f" ×{entry['count']}" if entry["count"] > 1 else ""),
              "price": book.price_label(entry)} for entry in entries[:PRICE_ROWS]]
     more = len(entries) - len(rows)
@@ -569,6 +571,8 @@ def price_card(book, entries, hovered=None):
         note = t("≈: мало угод або текст прочитано невпевнено. ") + note
     if any(entry.get("unpriced") for entry in entries + ([hovered] if hovered else [])):
         note = t("Без ціни: poe.ninja не стежить за цими каменями, глянь їх на трейді. ") + note
+    if any(entry.get("seen") for entry in entries + ([hovered] if hovered else [])):
+        note = t("Ціна з датою: найдешевший лот на трейді, переглянутий вручну того дня. ") + note
     single = None
     if hovered:
         count = hovered["count"]

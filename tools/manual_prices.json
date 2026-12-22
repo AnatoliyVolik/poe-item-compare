@@ -1,0 +1,13 @@
+{
+ "poe2": {
+  "league": "Conquerors of Wraeclast",
+  "prices": {
+   "Healing Runes": [1, "Regal Orb", "2026-12-22"],
+   "Skyfall": [1, "Regal Orb", "2026-12-22"],
+   "Triskelion Cascade": [1, "Exalted Orb", "2026-12-22"],
+   "Runic Reprieve": [1, "Exalted Orb", "2026-12-22"],
+   "Leylines": [1, "Exalted Orb", "2026-12-22"],
+   "Animus Exchange": [1, "Exalted Orb", "2026-12-22"]
+  }
+ }
+}
