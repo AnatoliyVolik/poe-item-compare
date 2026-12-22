@@ -42,13 +42,19 @@ CATEGORIES = {
 LOOKALIKE = str.maketrans("abcehkmoptxy", "авсенкмортху")
 FOLD = str.maketrans({"ё": "е", "й": "и", "0": "о"})
 LEVEL = re.compile(r"\s*\((?:level|уровень)\s*(\d+)\)\s*$", re.I)
+LEVEL_WORD = re.compile(r"\W*(?:level|уровень|ур)\b", re.I)
 LEVEL_IN_TEXT = re.compile(r"(?:level|уровень|ур\.?)\W{0,3}(\d{1,2})", re.I)
+# "Skill: Skyfall" in the list of runeshape combinations.
+GEM_PREFIX = r"(?:умение|поддержка|skill|support)"
 COUNT = re.compile(r"^(?:(\d{1,4})\s*[xхX×Х]|[xхX×Х]\s*(\d{1,4})|(\d{1,4}))$")
 
 
 def fold(text):
     text = re.sub(t(r"[^0-9a-zа-я]+"), " ", text.lower().replace("ё", t("е")))
     return " ".join(text.translate(LOOKALIKE).translate(FOLD).split())
+
+
+GEM_PREFIXES = set(map(fold, GEM_PREFIX[3:-1].split("|")))
 
 
 def category_label(category):
@@ -82,7 +88,7 @@ class PriceBook:
         self.primary = data["primary"]
         rates = {self.primary: 1.0, **{key: 1 / value for key, value in data["rates"].items() if value}}
         self.divine, self.chaos, self.exalted = rates.get("divine"), rates.get("chaos"), rates.get("exalted")
-        russian = {}
+        russian, runeforged = {}, []
         path = I18N / game / "items.ndjson"
         if path.is_file():
             with path.open(encoding="utf-8") as lines:
@@ -91,6 +97,8 @@ class PriceBook:
                         record = json.loads(line)
                         if record.get("name") and record.get("refName"):
                             russian.setdefault(record["refName"], record["name"])
+                            if record.get("namespace") == "GEM" and "runeforged" in (record.get("tags") or []):
+                                runeforged.append(record["refName"])
         self.items = []
         self.names = {}  # folded name -> list of item indexes (levels of one gem share a name)
         for index, raw in enumerate(data["items"]):
@@ -107,6 +115,15 @@ class PriceBook:
                     known = self.names.setdefault(fold(LEVEL.sub("", name)), [])
                     if index not in known:
                         known.append(index)
+        # Runeforged gems are rewards too, but poe.ninja does not follow most of them.
+        self.known = list(self.items)
+        for english in dict.fromkeys(runeforged):
+            names = {fold(english), fold(russian[english])}
+            if names.isdisjoint(self.names):
+                self.known.append({"name": english, "ru": russian[english], "level": None, "value": 0, "thin": False,
+                                   "category": "Gems", "unpriced": True})
+                for name in names:
+                    self.names[name] = [len(self.known) - 1]
         self.trigrams = {}
         for name in self.names:
             for part in {name[i:i + 3] for i in range(len(name) - 2)}:
@@ -127,7 +144,7 @@ class PriceBook:
 
     def _entry(self, name, level=None, count=1, unsure=False, russian=True):
         """One find. A gem name without a readable level covers the whole price range."""
-        items = [self.items[i] for i in self.names[name]]
+        items = [self.known[i] for i in self.names[name]]
         exact = [item for item in items if level is not None and item["level"] == level]
         chosen = exact or items
         low = min(chosen, key=lambda item: item["value"])
@@ -137,9 +154,11 @@ class PriceBook:
             title = LEVEL.sub("", title)
         return {"title": title, "name": low["name"], "category": low["category"], "count": count,
                 "value": low["value"], "max": high, "total": low["value"] * count,
-                "thin": low["thin"], "unsure": unsure, "trend": trend_of(low)}
+                "thin": low["thin"], "unsure": unsure, "trend": trend_of(low), "unpriced": low.get("unpriced", False)}
 
     def price_label(self, entry):
+        if entry.get("unpriced"):
+            return t("без ціни")
         text = self.format(entry["total"])
         if entry["max"] > entry["value"] * 1.05:
             text = t("від {price}", price=text)
@@ -147,7 +166,7 @@ class PriceBook:
             text = f"≈{text}"
         return text
 
-    def for_item_text(self, text):
+    def for_item_text(self, text, unpriced=False):
         """The entry for an item copied from the game with Ctrl+C, or None."""
         sections = [s.strip().splitlines() for s in (text or "").replace("\r\n", "\n").split("--------")]
         head = [line.strip() for section in sections[:2] for line in section if line.strip()]
@@ -158,7 +177,7 @@ class PriceBook:
         for line in head[:6]:
             in_name = LEVEL.search(line)
             name = fold(LEVEL.sub("", line))
-            if name in self.names:
+            if name in self.names and (unpriced or not self.known[self.names[name][0]].get("unpriced")):
                 found = in_name or level
                 return self._entry(name, int(found.group(1)) if found else None, count, russian=russian)
         return None
@@ -234,12 +253,20 @@ class PriceBook:
         if not best:
             return []
         name, first, last, unsure, ratio = best
-        items = [self.items[i] for i in self.names[name]]
+        items = [self.known[i] for i in self.names[name]]
         start, end = owners[first], owners[last - 1] + 1
         before, after = [w[0] for w in words[:start]], [w[0] for w in words[end:]]
         # Uniques and one-word names are common words too: take them only when they are the whole line.
         extra = [w for w in before + after if _count(w) is None and len(fold(w)) > 2]
         single = " " not in name
+        if len(before) == 1 and fold(before[0]) in GEM_PREFIXES:
+            extra = [w for w in extra if w != before[0]]
+        elif single and items[0].get("unpriced"):
+            return []  # "Repulsion" alone is an ordinary word.
+        if items[0].get("unpriced"):
+            if [w for w in extra if not LEVEL_WORD.match(w)]:
+                return []  # Gem names also occur inside descriptions.
+            extra = []
         if extra and (single or items[0]["category"].startswith("Unique")):
             return []
         if single and (ratio < 0.93 or len(name) < 4):

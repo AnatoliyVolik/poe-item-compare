@@ -17,6 +17,11 @@ def source_note(book):
     return note + t(" (ціни застарілі)") if book.age() > STALE_SECONDS else note
 
 
+def has_best(entries):
+    """Whether the first entry can be called the most valuable: there is something to compare it with."""
+    return len(entries) > 1 and not entries[0].get("unpriced")
+
+
 def tag_place(name, size, area, taken):
     """Where a price tag fits: right of the name, else below, above or left of it."""
     (x, y, w, h), (width, height) = name, size
@@ -52,7 +57,7 @@ class PriceMarks:
         taken = [entry["box"] for entry in entries]
         for index, entry in enumerate(entries):
             x, y, w, h = entry["box"]
-            best = index == 0 and len(entries) > 1
+            best = index == 0 and has_best(entries)
             if best:
                 self.canvas.create_rectangle(x - 6, y - 5, x + w + 6, y + h + 5, outline=GOLD, width=2)
             size = -max(13, min(20, int(h)))

@@ -4,7 +4,7 @@
 
 static class AppInfo
 {
-    public const string Version = "1.9.3";
+    public const string Version = "1.9.4";
     public const string Repo = "AnatoliyVolik/poe-item-compare";
     public const string ReleasesUrl = "https://github.com/" + Repo + "/releases";
 }

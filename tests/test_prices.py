@@ -8,7 +8,8 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from price_panel import tag_place  # noqa: E402
+from i18n import t  # noqa: E402
+from price_panel import has_best, tag_place  # noqa: E402
 from prices import PriceBook, PriceStore, fold  # noqa: E402
 
 checks = []
@@ -81,6 +82,22 @@ def main():
     check("gem level 20", book.find([line(f"{name} (уровень 20)")])[0]["value"] == 2.95)
     unknown = book.find([line(name)])[0]
     check("gem without level shows a range", unknown["max"] == 2.95 and book.price_label(unknown).startswith("від"))
+
+    combos = ("Поддержка: Исцеляющие руны", "Умение: Падение небес", "Умение: Каскад Трискелиона",
+              "Умение: Рунное отведение", "Умение: Силовые линии", "Умение: Обмен анимой")
+    found = book.find([line(text, y=100 + 60 * i) for i, text in enumerate(combos)])
+    check("runeshape gems are recognised without a price", len(found) == 6 and all(e["unpriced"] for e in found)
+          and {book.price_label(e) for e in found} == {t("без ціни")} and not has_best(found))
+    found = book.find([line("Умение: Падение небес"), line("Сфера хаоса", y=200)])
+    check("priced reward stays above an unpriced gem", [e["name"] for e in found] == ["Chaos Orb", "Skyfall"] and has_best(found))
+    check("gem level next to the name", len(book.find([line("Умение: Падение небес (уровень 20)")])) == 1)
+    check("one-word gem needs its prefix", len(book.find([line("Skill: Skyfall", lang="en-US")])) == 1
+          and not book.find([line("Отталкивание")]))
+    check("gem name inside a description ignored", not book.find([line("вызывает дождь клинков вокруг героя")]))
+    copied = "Класс предмета: Камни умений\nРедкость: Камень\nПадение небес\n--------\nУровень: 16"
+    check("copied gem: known to the price key only", book.for_item_text(copied, unpriced=True)["unpriced"]
+          and book.for_item_text(copied) is None)
+    check("gems without a price stay out of the price list", not any(e.get("unpriced") for e in book.items))
 
     with tempfile.TemporaryDirectory() as folder:
         source = pathlib.Path(folder) / "poe2-src.json"

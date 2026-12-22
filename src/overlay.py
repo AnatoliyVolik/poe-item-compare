@@ -30,7 +30,7 @@ from main_window import KEY_HINTS, TABS, MainWindow  # noqa: E402
 from notes import Notes, NoteWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
 from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
-from price_panel import PriceMarks, source_note  # noqa: E402
+from price_panel import PriceMarks, has_best, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
 from maps import MapRules, judge_map, map_card, parse_map  # noqa: E402
 from trade import parse_item  # noqa: E402
@@ -567,6 +567,8 @@ def price_card(book, entries, hovered=None):
         note = t("і ще {count}", count=more) + ". " + note
     if any(entry["unsure"] or entry["thin"] for entry in entries + ([hovered] if hovered else [])):
         note = t("≈: мало угод або текст прочитано невпевнено. ") + note
+    if any(entry.get("unpriced") for entry in entries + ([hovered] if hovered else [])):
+        note = t("Без ціни: poe.ninja не стежить за цими каменями, глянь їх на трейді. ") + note
     single = None
     if hovered:
         count = hovered["count"]
@@ -575,14 +577,15 @@ def price_card(book, entries, hovered=None):
         if hovered.get("trend"):
             note = t("За 7 днів: {change}%.", change=f"{hovered['trend'][0]:+.0f}") + " " + note
     return {"prices": rows, "hovered": single, "note": note, "tone": "same",
-            "title": t("На екрані, від найдорожчого") if len(rows) > 1 else t("На екрані")}
+            "best": has_best(entries),
+            "title": t("На екрані, від найдорожчого") if has_best(entries) else t("На екрані")}
 
 
 def scan_prices(store, reader, copy=copy_hovered_item, area=foreground_area):
     """One F7 press: one Ctrl+C for the hovered item and one look at the game window."""
     if not store.book:
         return message_card(t("Цін ще немає"), t("Не вдалося завантажити: {error}", error=store.error) if store.error else t("Зачекай кілька секунд.")), [], None
-    hovered = store.book.for_item_text(copy())
+    hovered = store.book.for_item_text(copy(), unpriced=True)
     box = area()
     try:
         entries = store.book.find(reader.read(*box))

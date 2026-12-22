@@ -161,7 +161,7 @@ class CardView:
         if rows:
             y = self.text(px(PAD), y, card["title"], MUTED, 12) + px(6)
             for index, row in enumerate(rows):
-                y = line(row, y, index == 0 and len(rows) > 1)
+                y = line(row, y, index == 0 and card.get("best", len(rows) > 1))
         return width, self.note(card, y, width)
 
     def map(self, card):
