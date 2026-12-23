@@ -131,6 +131,7 @@ class PriceBook:
         for name in self.names:
             for part in {name[i:i + 3] for i in range(len(name) - 2)}:
                 self.trigrams.setdefault(part, set()).add(name)
+        self.vocabulary = {word for name in self.names for word in name.split() if len(word) > 5}
 
     def format(self, value):
         """A value in the league's primary currency as the player would say it."""
@@ -230,6 +231,10 @@ class PriceBook:
             words = [(text, x, y, w, h) for text, x, y, w, h in line["words"] if fold(text) or _count(text)]
             if words:
                 rows.append({"words": words, "box": _bounds(words), "lang": line.get("lang", "")})
+        for row in rows:
+            if row["lang"].startswith("ru"):
+                self._recover(row, rows)
+            row["words"] = [part for word in row["words"] for part in self._split_joined(word)]
         found = []
         for row in rows:
             found += self._find_in(row["words"], row, rows)
@@ -247,7 +252,53 @@ class PriceBook:
         for entry in sorted(found, key=lambda e: (-e["score"], e["unsure"])):
             if not any(_overlap(entry["box"], other["box"]) for other in kept):
                 kept.append(entry)
+        # Everything that was read, so that price tags do not cover it.
+        readable = [row for row in rows if row["lang"].startswith("ru")] or rows
+        texts = [word[1:] for row in readable for word in row["words"]]
+        for entry in kept:
+            entry["texts"] = texts
         return sorted(kept, key=lambda e: -e["total"])
+
+    def _recover(self, row, rows):
+        """The Russian OCR drops a word that touches an icon; the English one still sees it as look-alike letters."""
+        for other in rows:
+            if other["lang"] == row["lang"]:
+                continue
+            for text, x, y, w, h in other["words"]:
+                middle = y + h / 2
+                if not row["box"][1] < middle < row["box"][1] + row["box"][3] or any(
+                        x < right + width and right < x + w for _, right, _, width, _ in row["words"]):
+                    continue
+                word = self._known_word(text)
+                if word:
+                    near = min(row["words"], key=lambda known: abs(known[1] - x))
+                    row["words"].append((word, x, near[2], w, near[4]))
+        row["words"].sort(key=lambda word: word[1])
+        row["box"] = _bounds(row["words"])
+
+    def _known_word(self, text):
+        """The word of some name that a misread one stands for, or None. An icon may read as its first letter."""
+        read = re.sub(r"[\W_]+", "", text.lower()).translate(LOOKALIKE).translate(FOLD)
+        if len(read) < 6:
+            return None
+        ranked = sorted(((max(difflib.SequenceMatcher(None, word, piece, autojunk=False).ratio()
+                              for piece in (read, read[1:])), word)
+                         for word in self.vocabulary if abs(len(word) - len(read)) < 4), reverse=True)[:2]
+        clear = ranked and ranked[0][0] >= 0.7 and (len(ranked) < 2 or ranked[0][0] - ranked[1][0] > CLEAR_LEAD)
+        return ranked[0][1] if clear else None
+
+    def _split_joined(self, word):
+        """"Greater/Perfect" (an icon between them may hide the slash) as two words; the first one ends with "/"."""
+        text, x, y, w, h = word
+        whole = fold(text).replace(" ", "")
+        if len(whole) < 12 or whole in self.vocabulary:
+            return [word]
+        first = max((known for known in self.vocabulary if whole.startswith(known)), key=len, default="")
+        last = max((known for known in self.vocabulary if whole.endswith(known)), key=len, default="")
+        if not first or not last or not 0 <= len(whole) - len(first) - len(last) <= 2:
+            return [word]
+        cut, start = w * len(first) / len(whole), w * (len(whole) - len(last)) / len(whole)
+        return [(first + "/", x, y, cut, h), (last, x + start, y, w - start, h)]
 
     def _find_in(self, words, row, rows):
         text, owners = [], []
@@ -255,12 +306,29 @@ class PriceBook:
             for part in fold(word[0]).split():
                 text.append(part)
                 owners.append(index)
-        best = self._best_name(" ".join(text)) if text else None
-        if not best:
-            return []
-        name, first, last, unsure, ratio = best
+        spans, matches = [(0, len(text))], []
+        while spans:  # One line may offer several items: "Greater Essence of Battle and Perfect Essence of Battle".
+            low, high = spans.pop()
+            best = self._best_name(" ".join(text[low:high])) if low < high else None
+            if not best:
+                continue
+            name, first, last, unsure, ratio = best
+            first, last = first + low, last + low
+            matches.append((name, owners[first], owners[last - 1] + 1, unsure, ratio))
+            spans += [(low, first), (last, high)]
+            # "Greater/Perfect Essence of Haste" names two items that share the end.
+            ending = name.partition(" ")[2]
+            if first > low and words[owners[first - 1]][0].endswith("/") and f"{text[first - 1]} {ending}" in self.names:
+                matches.append((f"{text[first - 1]} {ending}", owners[first - 1], owners[first - 1] + 1, unsure, ratio))
+                spans[-2] = (low, first - 1)
+        claimed = {index for match in matches for index in range(match[1], match[2])}
+        entries = [self._found(match, words, row, rows, claimed) for match in matches]
+        return [entry for entry in entries if entry]
+
+    def _found(self, match, words, row, rows, claimed):
+        """The entry for one name in a line, or None when it is only a part of other text."""
+        name, start, end, unsure, ratio = match
         items = [self.known[i] for i in self.names[name]]
-        start, end = owners[first], owners[last - 1] + 1
         before, after = [w[0] for w in words[:start]], [w[0] for w in words[end:]]
         # Uniques and one-word names are common words too: take them only when they are the whole line.
         extra = [w for w in before + after if _count(w) is None and len(fold(w)) > 2]
@@ -268,15 +336,19 @@ class PriceBook:
         if len(before) == 1 and fold(before[0]) in GEM_PREFIXES:
             extra = [w for w in extra if w != before[0]]
         elif single and items[0].get("gem"):
-            return []  # "Repulsion" alone is an ordinary word.
+            return None  # "Repulsion" alone is an ordinary word.
         if items[0].get("gem"):
             if [w for w in extra if not LEVEL_WORD.match(w)]:
-                return []  # Gem names also occur inside descriptions.
+                return None  # Gem names also occur inside descriptions.
             extra = []
         if extra and (single or items[0]["category"].startswith("Unique")):
-            return []
+            return None
         if single and (ratio < 0.93 or len(name) < 4):
-            return []
+            return None
+        # Counts and levels are looked for between this name and its neighbours in the line.
+        low = max((index + 1 for index in claimed if index < start), default=0)
+        high = min((index for index in claimed if index >= end), default=len(words))
+        before, after = [w[0] for w in words[low:start]], [w[0] for w in words[end:high]]
         level = None
         if items[0]["level"] is not None:
             near = " ".join(before + after + [w[0] for other in rows if _wraps(row["box"], other["box"])
@@ -290,9 +362,13 @@ class PriceBook:
         count = count or self._count_beside(_bounds(words[start:end]), rows) or 1
         # A leftover word beside the name may be a misread part of a longer name.
         beside = any(len(fold(w)) > 3 and w in extra for w in before[-1:] + after[:1])
+        # A hole before "Essence of Battle" may be an unread "Perfect".
+        hole = start > 0 and words[start][1] - words[start - 1][1] - words[start - 1][3] > 3.5 * words[start][4]
+        if hole and any(known.endswith(f" {name}") for known in self.names):
+            unsure = True
         entry = self._entry(name, level, count, unsure or beside, row["lang"].startswith("ru"))
         entry.update(box=_bounds(words[start:end]), span=(start, end), score=ratio * len(name))
-        return [entry]
+        return entry
 
     @staticmethod
     def _count_beside(box, rows):

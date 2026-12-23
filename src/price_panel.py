@@ -22,12 +22,31 @@ def has_best(entries):
     return len(entries) > 1 and not entries[0].get("unpriced")
 
 
-def tag_place(name, size, area, taken):
-    """Where a price tag fits: right of the name, else below, above or left of it."""
+def sentence_end(name, texts):
+    """Right edge of the text that goes on after the name in the same line."""
+    x, y, w, h = name
+    end = x + w
+    for left, top, width, height in sorted(texts):
+        if y < top + height / 2 < y + h and left + width > end:
+            if left - end > 3.5 * h:
+                break
+            end = left + width
+    return end
+
+
+def tag_place(name, size, area, taken, end=None, tags=()):
+    """Where a price tag fits: right of the name, else after its line (tags queue there in the order of
+    the names), else below, above or left of it."""
     (x, y, w, h), (width, height) = name, size
     middle = y + (h - height) / 2
     places = [(x + w + 9, middle), (x + (w - width) / 2, y + h + 7), (x + (w - width) / 2, y - height - 7),
               (x - width - 9, middle)]
+    if end is not None:
+        after = end + 9
+        for bx, by, bw, bh in sorted(tags):
+            if bx < after + width and after < bx + bw and by < middle + height and middle < by + bh:
+                after = bx + bw + 4
+        places.insert(1, (after, middle))
 
     def free(place):
         inside = 0 <= place[0] and place[0] + width <= area[0] and 0 <= place[1] and place[1] + height <= area[1]
@@ -54,18 +73,25 @@ class PriceMarks:
     def show(self, area, entries, price):
         left, top, width, height = area
         self.canvas.delete("all")
-        taken = [entry["box"] for entry in entries]
-        for index, entry in enumerate(entries):
+        texts = entries[0].get("texts", []) if entries else []
+        taken, tags = [entry["box"] for entry in entries] + list(texts), []
+        top_entry = entries[0] if has_best(entries) else None
+        for entry in sorted(entries, key=lambda entry: entry["box"][0]):
             x, y, w, h = entry["box"]
-            best = index == 0 and has_best(entries)
+            best = entry is top_entry
             if best:
                 self.canvas.create_rectangle(x - 6, y - 5, x + w + 6, y + h + 5, outline=GOLD, width=2)
+            # Boxes of names in one line differ a little; their tags have to stand level and be of one size.
+            line = [e["box"] for e in entries if abs(e["box"][1] + e["box"][3] / 2 - y - h / 2) < h / 2]
+            y, h = min(b[1] for b in line), max(b[1] + b[3] for b in line) - min(b[1] for b in line)
             size = -max(13, min(20, int(h)))
             item = self.canvas.create_text(0, 0, text=price(entry), fill=INK if best else FG, anchor="nw",
                                            font=(TEXT_FONT, size, "bold"))
             box = self.canvas.bbox(item)
-            place = tag_place((x, y, w, h), (box[2] - box[0] + 10, box[3] - box[1] + 4), (width, height), taken)
-            taken.append((*place, box[2] - box[0] + 10, box[3] - box[1] + 4))
+            size = (box[2] - box[0] + 10, box[3] - box[1] + 4)
+            place = tag_place((x, y, w, h), size, (width, height), taken, sentence_end((x, y, w, h), texts), tags)
+            taken.append((*place, *size))
+            tags.append((*place, *size))
             self.canvas.move(item, place[0] + 5 - box[0], place[1] + 2 - box[1])
             box = self.canvas.bbox(item)
             back = self.canvas.create_rectangle(box[0] - 5, box[1] - 2, box[2] + 5, box[3] + 2, fill=GOLD if best else BG,

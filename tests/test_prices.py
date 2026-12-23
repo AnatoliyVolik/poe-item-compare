@@ -11,7 +11,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 from fetch_prices import manual_items  # noqa: E402
 from i18n import t  # noqa: E402
 from overlay import price_card  # noqa: E402
-from price_panel import has_best, tag_place  # noqa: E402
+from price_panel import has_best, sentence_end, tag_place  # noqa: E402
 from prices import PriceBook, PriceStore, fold  # noqa: E402
 
 checks = []
@@ -127,6 +127,40 @@ def main():
     check("tag below when the right is taken", tag_place(name, size, area, [name, (890, 90, 50, 50)])[1] == 127)
     edge = (850, 100, 140, 20)
     check("tag stays inside the window", tag_place(edge, size, area, [edge])[0] + 100 <= 1000)
+    queue = tag_place(name, size, area, [name, (890, 90, 50, 50)], 940)
+    check("tag of a line that ends at the edge stays inside", queue[0] + size[0] <= area[0])
+    wide = (2000, 1000)
+    queue = tag_place(name, size, wide, [name, (890, 90, 50, 50)], 940)
+    check("tag after the line text", queue[0] == 949)
+    first = (*queue, *size)
+    check("second tag queues behind", tag_place(name, size, wide, [name, (890, 90, 50, 50), first], 940, [first])[0]
+          == 949 + size[0] + 4)
+    check("the line ends before a far column", sentence_end((100, 100, 200, 20), [
+        (310, 100, 10, 20), (330, 100, 150, 20), (700, 100, 100, 20), (100, 140, 900, 20)]) == 480)
+
+    # "Greater Essence of Battle and Perfect Essence of Battle" in one line, with icons between the names.
+    essences = PriceBook("poe2", {**DATA, "items": [item(f"{kind}Essence of {what}", value, "Essences")
+                         for value, kind in ((0.1, "Greater "), (0.2, "Perfect "), (0.3, "")) for what in ("Battle", "Haste")]})
+    names = {entry["name"]: entry["ru"] for entry in essences.items}
+    greater, perfect = names["Greater Essence of Battle"], names["Perfect Essence of Battle"]
+
+    def found(*lines):
+        return sorted((entry["name"], entry["unsure"]) for entry in essences.find(list(lines)))
+
+    both = [("Greater Essence of Battle", False), ("Perfect Essence of Battle", False)]
+    check("two names in one line", found(line(f"{greater} и {perfect}")) == both)
+    whole = line(f"{greater} и {perfect}")
+    torn = {"lang": "ru", "words": whole["words"][:4] + whole["words"][5:]}
+    look = whole["words"][4]
+    foreign = {"lang": "en-US", "words": [["NCOBeP11JeHHag", *look[1:]]]}
+    check("a word lost beside an icon comes from the other language", found(torn, foreign) == both)
+    check("a hole in a line makes the name unsure", ("Essence of Battle", True) in found(torn))
+    haste = names["Perfect Essence of Haste"].split()
+    short = [("Greater Essence of Haste", False), ("Perfect Essence of Haste", False)]
+    for joint in ("/", "А", "*", "/ "):
+        text = " ".join([f"{greater.split()[0]}{joint}{haste[0]}", *haste[1:]])
+        check(f"shared ending after {joint!r}", found(line(text)) == short)
+
     check("fold joins alphabets", fold("Сфера xaoca") == fold("сфера хаоса"))
 
     for game in ("poe1", "poe2"):

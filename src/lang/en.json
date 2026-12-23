@@ -292,7 +292,7 @@
  "Цей предмет не можна вдягнути або PoB його не знає.": "This item cannot be equipped or PoB does not know it.",
  "У поточному білді немає слота для цього предмета.": "The current build has no slot for this item.",
  "Це після активації: дивись детальну картку. ": "This is after activation: see the detailed card. ",
- "Ціна з датою: найдешевший лот на трейді, переглянутий вручну того дня. ": "Dated price: the cheapest trade listing, looked up by hand that day. ",
+ "Ціна з датою: приблизна ціна найдешевших лотів на трейді, переглянутих вручну того дня. ": "Dated price: about what the cheapest trade listings asked when checked by hand that day. ",
  "Рунні камені": "Runeforged gems",
  "без ціни": "no price",
  "Без ціни: poe.ninja не стежить за цими каменями, глянь їх на трейді. ": "No price: poe.ninja does not track these gems, check them on the trade site. ",

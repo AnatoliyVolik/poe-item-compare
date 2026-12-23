@@ -72,7 +72,7 @@ APPROXIMATE_TYPES = ("Flask", "Tincture", "Jewel")
 CURSOR_LEAVE_PX = 160
 MAX_SLOTS = 3
 PER_WEAPON_SET = 2
-PRICE_ROWS = 12
+PRICE_ROWS = 16
 PRICE_SECONDS = 20
 
 
@@ -572,7 +572,7 @@ def price_card(book, entries, hovered=None):
     if any(entry.get("unpriced") for entry in entries + ([hovered] if hovered else [])):
         note = t("Без ціни: poe.ninja не стежить за цими каменями, глянь їх на трейді. ") + note
     if any(entry.get("seen") for entry in entries + ([hovered] if hovered else [])):
-        note = t("Ціна з датою: найдешевший лот на трейді, переглянутий вручну того дня. ") + note
+        note = t("Ціна з датою: приблизна ціна найдешевших лотів на трейді, переглянутих вручну того дня. ") + note
     single = None
     if hovered:
         count = hovered["count"]
