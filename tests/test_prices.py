@@ -93,6 +93,13 @@ def main():
     found = book.find([line("Умение: Падение небес"), line("Сфера хаоса", y=200)])
     check("priced reward stays above an unpriced gem", [e["name"] for e in found] == ["Chaos Orb", "Skyfall"] and has_best(found))
     check("gem level next to the name", len(book.find([line("Умение: Падение небес (уровень 20)")])) == 1)
+    levels = [text.replace("Умение:", "Уровень умения 20:") for text in combos[1:]] + ["Уровень умения 20: Отталкивание"]
+    found = book.find([line(text, y=100 + 60 * i) for i, text in enumerate(levels)])
+    check("gem reward of level 20: one gem, not twenty", len(found) == 6 and {e["count"] for e in found} == {1})
+    check("English gem reward of level 20", [(e["name"], e["count"]) for e in
+          book.find([line("Skill Level 20: Skyfall", lang="en-US")])] == [("Skyfall", 1)])
+    check("misread words before a gem", [(e["name"], e["count"]) for e in
+          book.find([line("ровень умения 20: Рунное отведение")])] == [("Runic Reprieve", 1)])
     check("one-word gem needs its prefix", len(book.find([line("Skill: Skyfall", lang="en-US")])) == 1
           and not book.find([line("Отталкивание")]))
     check("gem name inside a description ignored", not book.find([line("вызывает дождь клинков вокруг героя")]))

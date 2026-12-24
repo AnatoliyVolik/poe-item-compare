@@ -44,8 +44,8 @@ FOLD = str.maketrans({"ё": "е", "й": "и", "0": "о"})
 LEVEL = re.compile(r"\s*\((?:level|уровень)\s*(\d+)\)\s*$", re.I)
 LEVEL_WORD = re.compile(r"\W*(?:level|уровень|ур)\b", re.I)
 LEVEL_IN_TEXT = re.compile(r"(?:level|уровень|ур\.?)\W{0,3}(\d{1,2})", re.I)
-# "Skill: Skyfall" in the list of runeshape combinations.
-GEM_PREFIX = r"(?:умение|поддержка|skill|support)"
+# "Skill: Skyfall" and "Skill Level 20: Skyfall" in the list of runeshape combinations.
+GEM_PREFIX = r"(?:умение|умения|поддержка|поддержки|skill|support)"
 COUNT = re.compile(r"^(?:(\d{1,4})\s*[xхX×Х]|[xхX×Х]\s*(\d{1,4})|(\d{1,4}))$")
 
 
@@ -55,6 +55,12 @@ def fold(text):
 
 
 GEM_PREFIXES = set(map(fold, GEM_PREFIX[3:-1].split("|")))
+LEVEL_WORDS = set(map(fold, r"(?:level|уровень)"[3:-1].split("|")))
+
+
+def _reads_as(word, wanted):
+    """Whether a word is one of the wanted ones; the OCR may misread or lose a letter."""
+    return bool(difflib.get_close_matches(fold(word), wanted, 1, 0.8))
 
 
 def category_label(category):
@@ -333,12 +339,13 @@ class PriceBook:
         # Uniques and one-word names are common words too: take them only when they are the whole line.
         extra = [w for w in before + after if _count(w) is None and len(fold(w)) > 2]
         single = " " not in name
-        if len(before) == 1 and fold(before[0]) in GEM_PREFIXES:
-            extra = [w for w in extra if w != before[0]]
+        prefix = [w for w in before if _count(w) is None and not _reads_as(w, LEVEL_WORDS)]
+        if len(prefix) == 1 and _reads_as(prefix[0], GEM_PREFIXES):
+            extra = [w for w in extra if w != prefix[0]]
         elif single and items[0].get("gem"):
             return None  # "Repulsion" alone is an ordinary word.
         if items[0].get("gem"):
-            if [w for w in extra if not LEVEL_WORD.match(w)]:
+            if [w for w in extra if not LEVEL_WORD.match(w) and not _reads_as(w, LEVEL_WORDS)]:
                 return None  # Gem names also occur inside descriptions.
             extra = []
         if extra and (single or items[0]["category"].startswith("Unique")):
@@ -357,8 +364,9 @@ class PriceBook:
             level = int(match.group(1)) if match else None
             extra = []
         count = next((n for n in (_count(w) for w in before[-1:] + after[:1]) if n), None)
-        if level is not None and count == level:
-            count = None
+        if level is not None and count == level or items[0].get("gem") and any(
+                LEVEL_WORD.match(w) or _reads_as(w, LEVEL_WORDS) for w in before + after):
+            count = None  # The number is the level of the gem.
         count = count or self._count_beside(_bounds(words[start:end]), rows) or 1
         # A leftover word beside the name may be a misread part of a longer name.
         beside = any(len(fold(w)) > 3 and w in extra for w in before[-1:] + after[:1])
