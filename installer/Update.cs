@@ -14,6 +14,7 @@ using System.Web.Script.Serialization;
 sealed class Components
 {
     public const string FileName = "components.txt";
+    const string Left = "none";  // The hash of a part that the PoE 2 installer leaves out.
     readonly Dictionary<string, string> hashes = new Dictionary<string, string>();
     readonly HashSet<string> included = new HashSet<string>();
 
@@ -39,7 +40,19 @@ sealed class Components
     {
         string own;
         return hashes.Count > 0 && hashes.All(pair => included.Contains(pair.Key)
-            || (installed.hashes.TryGetValue(pair.Key, out own) && own == pair.Value));
+            || (installed.hashes.TryGetValue(pair.Key, out own) && (own == pair.Value || own == Left)));
+    }
+
+    // The text to keep after installing: a part that was left out stays so until some package brings it.
+    public string After(Components installed)
+    {
+        return string.Concat(hashes.Select(pair =>
+        {
+            string own;
+            bool known = installed.hashes.TryGetValue(pair.Key, out own);
+            bool keep = known && (pair.Value == Left || (own == Left && !included.Contains(pair.Key)));
+            return pair.Key + " " + (keep ? own : pair.Value) + " 1\n";
+        }));
     }
 }
 

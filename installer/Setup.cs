@@ -114,8 +114,9 @@ static class Installer
         using (FileStream self = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (ZipArchive archive = new ZipArchive(self, ZipArchiveMode.Read))
         {
-            string components = ReadText(archive, Components.FileName);
-            if (!new Components(components).Fits(new Components(Components.Read(dest))))
+            Components components = new Components(ReadText(archive, Components.FileName));
+            Components installed = new Components(Components.Read(dest));
+            if (!components.Fits(installed))
                 throw new InvalidOperationException(Lang.T("Це мале оновлення не підходить до встановленої версії. Завантаж повний інсталятор: ",
                     "This small update does not fit the installed version. Download the full installer: ",
                     "Это малое обновление не подходит к установленной версии. Скачай полный установщик: ") + AppInfo.ReleasesUrl);
@@ -136,6 +137,7 @@ static class Installer
                 if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(Lang.T("Пошкоджений інсталятор.", "The installer is damaged.", "Установщик повреждён."));
                 if (entry.Name.Length == 0 || entry.FullName == Components.FileName) continue;
+                if (IsTreeStub(entry) && File.Exists(path) && new FileInfo(path).Length > 10 * entry.Length) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 using (Stream input = entry.Open())
                 using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write))
@@ -144,8 +146,14 @@ static class Installer
                 int percent = (int)(done * 100 / total);
                 if (percent != shown) { shown = percent; progress(percent); }
             }
-            File.WriteAllText(Path.Combine(dest, Components.FileName), components);
+            File.WriteAllText(Path.Combine(dest, Components.FileName), components.After(installed));
         }
+    }
+
+    // The small script that downloads an old passive tree must not replace a tree that is already there.
+    static bool IsTreeStub(ZipArchiveEntry entry)
+    {
+        return entry.Length < 20000 && entry.FullName.Contains("/TreeData/") && entry.Name == "tree.lua";
     }
 
     static string ReadText(ZipArchive archive, string name)

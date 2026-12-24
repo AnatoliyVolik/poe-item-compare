@@ -134,6 +134,23 @@ def main():
         package(folder / "runtime.zip", {**new, "runtime/python.exe": "py2"}, "runtime c 1\npob b 0\n")
         check("update with a new part", run("install", folder / "runtime.zip", app)[0] == 0
               and (app / "runtime/python.exe").read_text() == "py2" and "runtime c" in (app / "components.txt").read_text())
+        light = folder / "light"
+        package(folder / "light.zip", {**full, "app/vendor/pob2/x.lua": "2"}, "runtime a 1\npob none 1\n")
+        check("PoE 2 installation", run("install", folder / "light.zip", light)[0] == 0)
+        check("small update of a PoE 2 installation", run("install", folder / "small.zip", light)[0] == 0
+              and "pob none" in (light / "components.txt").read_text())
+        check("PoE 2 installation is offered the small update", offered(release(), (light / "components.txt").read_text()) == small)
+        package(folder / "all.zip", full, "runtime a 1\npob b 1\n")
+        check("full installer brings the missing part", run("install", folder / "all.zip", light)[0] == 0
+              and "pob b" in (light / "components.txt").read_text())
+        check("PoE 2 installer over a full one keeps PoE 1", run("install", folder / "light.zip", light)[0] == 0
+              and "pob b" in (light / "components.txt").read_text())
+        tree = "app/vendor/pob/TreeData/{}/tree.lua"
+        package(folder / "trees.zip", {**full, tree.format("old"): "x" * 9000, tree.format("other"): "stub 1"}, "runtime a 1\npob b 1\n")
+        package(folder / "stubs.zip", {**full, tree.format("old"): "stub 2", tree.format("other"): "stub 2"}, "runtime a 1\npob b 1\n")
+        run("install", folder / "trees.zip", light)
+        check("a full passive tree is not replaced by its download script", run("install", folder / "stubs.zip", light)[0] == 0
+              and len((light / tree.format("old")).read_text()) == 9000 and (light / tree.format("other")).read_text() == "stub 2")
         package(folder / "evil.zip", {**new, "../evil.txt": "x"}, "runtime c 0\npob b 0\n")
         check("file outside the folder is refused", run("install", folder / "evil.zip", app)[0] == 1
               and not (folder / "evil.txt").exists() and not (app / "components.txt").exists())

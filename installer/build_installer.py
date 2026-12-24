@@ -1,14 +1,16 @@
 """Builds the installers using only Python and the .NET compiler in Windows.
 
 dist/PoE Item Compare Setup.exe   everything, for a new installation
+dist/PoE2.Item.Compare.Setup.exe  the same without the large PoE 1 part
 dist/PoE.Item.Compare.Update.exe  only what changed since the latest release on GitHub
 dist/components.txt               hashes of the large parts; the program uses them to pick the small package
-Publish all three files with the release. Without an earlier components.txt there is no small package.
+Publish all four files with the release. Without an earlier components.txt there is no small package.
 """
 import argparse
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +30,7 @@ CSC = FRAMEWORK / "csc.exe"
 APP_EXE = "PoE Item Compare.exe"
 OVERLAY_EXE = "PoE Item Compare Overlay.exe"  # The same name is in Launcher.cs.
 SETUP_EXE = "PoE Item Compare Setup.exe"
+SETUP2_EXE = "PoE2.Item.Compare.Setup.exe"
 UPDATE_EXE = "PoE.Item.Compare.Update.exe"  # The same name is in Update.cs.
 COMPONENTS = "components.txt"
 PREVIOUS = f"https://github.com/AnatoliyVolik/poe-item-compare/releases/latest/download/{COMPONENTS}"
@@ -76,6 +79,56 @@ def pob_copy_files(copy):
         if path.name.lower() in POB_EXCLUDED_FILES or "__pycache__" in relative.parts:
             continue
         yield path, f"app/vendor/{copy}/{relative.as_posix()}"
+
+
+def slim_copy(copy, files):
+    """(files, texts) to ship: older passive trees are replaced by a script that downloads them when a build needs one."""
+    text = (ROOT / "vendor" / copy / "GameVersions.lua").read_text(encoding="utf-8")
+    versions = re.findall(r'"(\w+)"', re.search(r"treeVersionList = \{(.*?)\}", text, re.S)[1])
+    latest = versions[-1]
+    older = {name for name in versions if name != latest and not name.startswith(latest + "_")}
+    prefix = f"app/vendor/{copy}/"
+    # Some code reads a file of an old tree even when only the newest one is used.
+    needed = {f"{prefix}TreeData/{folder}/{name}.lua" for path in (ROOT / "vendor" / copy / "Classes").glob("*.lua")
+              for folder, name in re.findall(r'require\("TreeData\.(\w+)\.([\w-]+)"\)', path.read_text(encoding="utf-8"))}
+    texts, kept = {}, []
+    script = (INSTALLER / "tree_on_demand.lua").read_text(encoding="utf-8")
+    for path, name in files:
+        parts = name[len(prefix):].split("/")
+        if parts[0] == "TreeData" and len(parts) > 2 and parts[1] in older and name not in needed:
+            texts[f"{prefix}TreeData/{parts[1]}/tree.lua"] = script.replace("@VERSION@", parts[1])
+        elif parts == ["UpdateCheck.lua"]:
+            texts[name] = patched_update_check(path.read_text(encoding="utf-8"))
+        else:
+            kept.append((path, name))
+    return kept, texts
+
+
+def patched_update_check(text):
+    """Without this Path of Building would download every missing tree in the background after its first start."""
+    changes = (("local updateFiles = { }\n", """local updateFiles = { }
+-- PoE Item Compare: older passive trees are downloaded only when a build needs them.
+local onDemand = { }
+local function leftOut(name)
+	if name == "UpdateCheck.lua" then
+		return true
+	end
+	local version = name:match("^TreeData/([^/]+)/")
+	if version and onDemand[version] == nil then
+		local file = io.open(scriptPath .. "/TreeData/" .. version .. "/tree.lua", "rb")
+		onDemand[version] = file ~= nil and (file:read(43) or "") == "-- PoE Item Compare: passive tree on demand"
+		if file then
+			file:close()
+		end
+	end
+	return version ~= nil and onDemand[version]
+end
+"""), ("\tif (not localFiles[name] or ", "\tif leftOut(name) then\n\t\tConPrintf(\"Left out: %s\", name)\n\telseif (not localFiles[name] or "))
+    for old, new in changes:
+        if text.count(old) != 1:
+            raise SystemExit("UpdateCheck.lua of Path of Building has changed: review patched_update_check")
+        text = text.replace(old, new)
+    return text
 
 
 def i18n_files():
@@ -195,18 +248,24 @@ def main():
     hashes = {name: component_hash(files) for name, files in parts.items()}
     path_file = {"runtime/python314._pth": "Lib\r\nDLLs\r\n.\r\n"}
 
+    slim, texts = {}, {"runtime": path_file}
+    for name in parts:
+        slim[name], texts[name] = (parts[name], path_file) if name == "runtime" else slim_copy(name, parts[name])
+
+    def package(target, included, components):
+        write_package(stub, target, own + [entry for name in parts if name in included for entry in slim[name]],
+                      {**{key: text for name in parts if name in included for key, text in texts[name].items()}, COMPONENTS: components})
+
     if previous is None:
         changed = set()
         print("the latest release has no components.txt: no small package this time", flush=True)
     else:
         changed = {name for name in parts if previous.get(name) != hashes[name]}
-        files = own + [entry for name in parts if name in changed for entry in parts[name]]
-        write_package(stub, DIST / UPDATE_EXE, files,
-                      {**(path_file if "runtime" in changed else {}), COMPONENTS: component_lines(hashes, changed)})
+        package(DIST / UPDATE_EXE, changed, component_lines(hashes, changed))
     (DIST / COMPONENTS).write_text(component_lines(hashes, changed), encoding="utf-8", newline="")
     if not args.only_update:
-        write_package(stub, DIST / SETUP_EXE, own + [entry for files in parts.values() for entry in files],
-                      {**path_file, COMPONENTS: component_lines(hashes, set(parts))})
+        package(DIST / SETUP_EXE, set(parts), component_lines(hashes, set(parts)))
+        package(DIST / SETUP2_EXE, set(parts) - {"pob"}, component_lines({**hashes, "pob": "none"}, set(parts)))
 
 
 if __name__ == "__main__":

@@ -114,6 +114,7 @@ sealed class Tray : ApplicationContext
         {
             string saved = File.Exists(gamePath) ? File.ReadAllText(gamePath).Trim() : "";
             if ((saved == "poe1" || saved == "poe2") && HasPob(saved)) game = saved;
+            else if (!HasPob(game)) game = "poe2";
         }
         catch (IOException) { }
         DeleteOldUpdate();
@@ -299,7 +300,7 @@ sealed class Tray : ApplicationContext
     {
         if (!HasPob(key))
         {
-            if (!automatic) Balloon(Lang.T("Path of Building для цієї гри не встановлено.", "Path of Building for this game is not installed.", "Path of Building для этой игры не установлен."), ToolTipIcon.Warning);
+            Balloon(Lang.T("Встановлено версію лише для PoE 2. Для PoE 1 завантаж повний інсталятор.", "Only the PoE 2 version is installed. For PoE 1 download the full installer.", "Установлена версия только для PoE 2. Для PoE 1 скачай полный установщик."), ToolTipIcon.Warning);
             return;
         }
         if (key == game && process != null) return;
