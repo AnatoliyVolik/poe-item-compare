@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import time
 import tkinter as tk
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -13,6 +14,7 @@ from games import slot_group, slot_label  # noqa: E402
 from i18n import system_language  # noqa: E402
 from main_window import MainWindow, sample  # noqa: E402
 from settings import Settings  # noqa: E402
+from taskbar import taskbar_identity  # noqa: E402
 from theme import age_text, dark_title_bar, split_name  # noqa: E402
 
 checks = []
@@ -84,6 +86,51 @@ def main():
               and "F9" in [child["text"] for child in window.hints.winfo_children()][1])
         window.options.pick("scale", 140)
         check("setting is applied", len(changes) == 2 and settings.scale == 140)
+        window.win.destroy()
+
+        # An ordinary window: a button on the taskbar, Escape minimizes, the cross closes the program.
+        closed, told = [], []
+        window = MainWindow(root, "Test", settings, sent.append, close=lambda: closed.append(1), tell=told.append)
+        window.win.geometry("780x800-4000-4000")
+        window.placed = True
+
+        def settle():
+            for _ in range(20):
+                root.update()
+                time.sleep(0.01)
+
+        def topmost():
+            return bool(window.win.attributes("-topmost"))
+
+        window.minimize()
+        settle()
+        user32 = C.windll.user32
+        frame = user32.GetParent(window.win.winfo_id())
+        check("started minimized: on the taskbar", window.win.state() == "iconic" and user32.IsWindowVisible(frame)
+              and not user32.GetWindow(frame, 4) and not user32.GetWindowLongW(frame, -20) & 0x80)
+        window.present("gear")
+        settle()
+        check("opened by the player: an ordinary window", window.win.state() == "normal" and not topmost())
+        window.present("trade", True)
+        settle()
+        check("opened in the game: above it", topmost())
+        window.close_pressed()
+        settle()
+        check("the cross then only minimizes", window.win.state() == "iconic" and not closed)
+        window.win.deiconify()
+        settle()
+        check("opened from the taskbar: not above others", window.win.state() == "normal" and not topmost())
+        window.close_pressed()
+        check("the cross closes the program", closed == [1])
+        window.notify("keys", "one")
+        window.notify("build", "two")
+        settle()
+        check("notices are shown together", window.notice["text"] == "one\ntwo" and window.notice.winfo_ismapped())
+        window.notify("keys", "")
+        window.notify("build", "")
+        settle()
+        check("no notices: no empty line", not window.notice.winfo_ismapped())
+        check("the taskbar knows how to start the program", taskbar_identity(window.win, pathlib.Path("C:/x/PoE Item Compare.exe")))
         root.destroy()
     print(f"\nfailed: {checks.count(False)}")
     return 1 if False in checks else 0

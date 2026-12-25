@@ -495,5 +495,11 @@
  "Відкрий інвентар, прибери курсор з речей і натисни ще раз.": "Open the inventory, move the mouse off the items and press again.",
  "Вибрано: {bonus}": "Chosen: {bonus}",
  "Число: котрим по черзі брати вузол у своїй гілці. Ромб: у грі там обирають бонус.": "Number: which point of its branch goes there. Diamond: the game lets you choose a bonus.",
- "Коліщатко змінює масштаб, мишкою дерево можна тягнути.": "The wheel zooms, the mouse drags the tree."
+ "Коліщатко змінює масштаб, мишкою дерево можна тягнути.": "The wheel zooms, the mouse drags the tree.",
+ "Гра": "Game",
+ "Програма": "Program",
+ "Програма й сама перемикається на гру, у якій ти зараз": "The program also switches by itself to the game you are in",
+ "Перевірити оновлення": "Check for updates",
+ "Журнал": "Log",
+ "Про програму": "About"
 }

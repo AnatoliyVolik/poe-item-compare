@@ -16,12 +16,16 @@ static class Program
 {
     public const string AppName = "PoE Item Compare";
     public const string MutexName = @"Local\PoEItemCompareTray";
+    public const string ShowEvent = @"Local\PoEItemCompareShow";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PoEItemCompare";
     public const string Disclaimer = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.";
 
     public static string BaseDir { get { return AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); } }
 
     public static string SettingsPath { get { return Path.Combine(BaseDir, "app", ".pob-user", "ui.json"); } }
+
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int processId);
 
     [STAThread]
     static int Main(string[] args)
@@ -36,41 +40,47 @@ static class Program
         {
             if (!created)
             {
-                if (!quiet)
+                if (uninstall)
                 {
-                    MessageBox.Show(uninstall
-                        ? Lang.T("Спочатку закрий програму через значок у треї.", "Close the program from its tray icon first.", "Сначала закрой программу через значок в трее.")
-                        : Lang.T("Програма вже працює. Її значок є в треї біля годинника.", "The program is already running. Its icon is in the tray near the clock.", "Программа уже работает. Её значок в трее возле часов."), AppName);
+                    if (!quiet) MessageBox.Show(Lang.T("Спочатку закрий програму.", "Close the program first.", "Сначала закрой программу."), AppName);
+                    return 1;
                 }
-                return 1;
+                // Already running: show its window instead of starting a second copy.
+                EventWaitHandle show;
+                if (EventWaitHandle.TryOpenExisting(ShowEvent, out show))
+                {
+                    AllowSetForegroundWindow(-1);
+                    show.Set();
+                    show.Dispose();
+                }
+                return 0;
             }
             if (uninstall) return Uninstaller.Run(quiet);
-            Application.Run(new Tray());
+            Application.Run(new Host());
             GC.KeepAlive(mutex);
         }
         return 0;
     }
 }
 
-sealed class Tray : ApplicationContext
+// Starts the overlay process, which has the main window, and keeps the program up to date. Has no window or tray icon of its own.
+sealed class Host : ApplicationContext
 {
     [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    readonly NotifyIcon icon = new NotifyIcon();
+    const int ClosedByPlayer = 10;  // The same number is in overlay.py.
+
     readonly Control ui = new Control();
-    readonly ToolStripMenuItem status = new ToolStripMenuItem(Lang.T("Запуск...", "Starting...", "Запуск..."));
+    readonly EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEvent);
     readonly string appDir = Path.Combine(Program.BaseDir, "app");
     readonly string overlay = Path.Combine(Program.BaseDir, "app", "PoE Item Compare Overlay.exe");
     readonly string logPath = Path.Combine(Program.BaseDir, "overlay.log");
     readonly string gamePath = Path.Combine(Program.BaseDir, "game.txt");
-    readonly ToolStripMenuItem updateItem = new ToolStripMenuItem(Lang.T("Доступне оновлення", "Update available", "Доступно обновление"));
     readonly string updateDir = Path.Combine(Program.BaseDir, "update");
     UpdateForm window;
     UpdateOffer offer;
     bool downloading;
-    readonly ToolStripMenuItem poe1Item = new ToolStripMenuItem("PoE 1");
-    readonly ToolStripMenuItem poe2Item = new ToolStripMenuItem("PoE 2");
     string game = "poe1";
     readonly object logLock = new object();
     Process process;
@@ -78,8 +88,6 @@ sealed class Tray : ApplicationContext
     string lastLine = "";
     bool stopping;
     bool openedPob;
-
-    string GameName { get { return game == "poe2" ? "PoE 2" : "PoE 1"; } }
 
     string PobExe
     {
@@ -96,20 +104,11 @@ sealed class Tray : ApplicationContext
         return File.Exists(Path.Combine(appDir, "vendor", key == "poe2" ? "pob2" : "pob", "lua51.dll"));
     }
 
-    public Tray()
+    public Host()
     {
         IntPtr handle = ui.Handle;
         GC.KeepAlive(handle);
-        status.Enabled = false;
-        updateItem.Visible = false;
-        updateItem.Click += delegate { StartUpdate(); };
-        poe1Item.Click += delegate { SwitchGame("poe1", false); };
-        poe2Item.Click += delegate { SwitchGame("poe2", false); };
-        BuildMenu();
-        icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        icon.Text = Program.AppName;
-        icon.Visible = true;
-        icon.DoubleClick += delegate { SendToOverlay("open_gear"); };
+        ThreadPool.RegisterWaitForSingleObject(show, delegate { OnUi(ShowWindow); }, null, Timeout.Infinite, false);
         try
         {
             string saved = File.Exists(gamePath) ? File.ReadAllText(gamePath).Trim() : "";
@@ -118,38 +117,11 @@ sealed class Tray : ApplicationContext
         }
         catch (IOException) { }
         DeleteOldUpdate();
-        StartOverlay();
+        StartOverlay("gear");
         CheckForUpdate(false);
     }
 
-    void BuildMenu()
-    {
-        ContextMenuStrip menu = new ContextMenuStrip();
-        menu.Items.Add(status);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Lang.T("Спорядження", "Gear", "Снаряжение"), null, delegate { SendToOverlay("open_gear"); });
-        menu.Items.Add(Lang.T("Ціни", "Prices", "Цены"), null, delegate { SendToOverlay("open_prices"); });
-        menu.Items.Add(Lang.T("Оцінка речі", "Price check", "Оценка вещи"), null, delegate { SendToOverlay("open_trade"); });
-        menu.Items.Add(Lang.T("Налаштування", "Settings", "Настройки"), null, delegate { SendToOverlay("open_settings"); });
-        menu.Items.Add(new ToolStripSeparator());
-        ToolStripMenuItem games = new ToolStripMenuItem(Lang.T("Гра", "Game", "Игра"));
-        games.DropDownItems.Add(poe1Item);
-        games.DropDownItems.Add(poe2Item);
-        menu.Items.Add(games);
-        menu.Items.Add(Lang.T("Відкрити Path of Building", "Open Path of Building", "Открыть Path of Building"), null, delegate { OpenPob(); });
-        menu.Items.Add(Lang.T("Перезапустити оверлей", "Restart overlay", "Перезапустить оверлей"), null, delegate { StartOverlay(); });
-        menu.Items.Add(Lang.T("Журнал", "Log", "Журнал"), null, delegate { OpenLog(); });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(updateItem);
-        menu.Items.Add(Lang.T("Перевірити оновлення", "Check for updates", "Проверить обновления"), null, delegate { CheckForUpdate(true); });
-        menu.Items.Add(Lang.T("Про програму", "About", "О программе"), null, delegate { ShowAbout(); });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Lang.T("Вихід", "Exit", "Выход"), null, delegate { Quit(); });
-        DarkMenu.Apply(menu);
-        icon.ContextMenuStrip = menu;
-    }
-
-    // One look at the latest release on GitHub per launch (or menu click).
+    // One look at the latest release on GitHub per launch (or click in the settings).
     // An update is downloaded and installed only after the user clicks it.
     void CheckForUpdate(bool manual)
     {
@@ -178,25 +150,23 @@ sealed class Tray : ApplicationContext
 
     void ShowUpdateResult(UpdateOffer found, string error, bool manual)
     {
-        if (downloading) return;
+        if (downloading) { if (manual) ShowUpdateWindow(); return; }
         if (found != null && found.Latest != null && found.Latest > new Version(AppInfo.Version))
         {
             offer = found;
-            string size = Math.Max(1, found.Size / 1048576) + Lang.T(" МБ", " MB", " МБ");
-            updateItem.Text = found.Url != null
-                ? Lang.T("Оновити до ", "Update to ", "Обновить до ") + found.Latest + " (" + size + ")"
-                : Lang.T("Доступна версія ", "New version ", "Доступна версия ") + found.Latest + Lang.T(": завантажити", ": download", ": скачать");
-            updateItem.Visible = true;
+            Say(string.Format(Lang.T("Доступна версія {0}. Оновити можна в налаштуваннях: «Перевірити оновлення».",
+                "Version {0} is available. To update, choose \"Check for updates\" in the settings.",
+                "Доступна версия {0}. Обновить можно в настройках: «Проверить обновления»."), found.Latest));
             if (window == null) window = new UpdateForm(StartUpdate);
             window.Offer(found);
-            window.Show();
+            ShowUpdateWindow();
         }
         else if (manual)
         {
-            MessageBox.Show(error != null
+            Message(error != null
                 ? Lang.T("Не вдалося перевірити оновлення: ", "Could not check for updates: ", "Не удалось проверить обновления: ") + error
                 : Lang.T("У тебе остання версія", "You have the latest version", "У тебя последняя версия") + " (" + AppInfo.Version + ").",
-                Program.AppName, MessageBoxButtons.OK, error != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                MessageBoxButtons.OK, error != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
     }
 
@@ -210,7 +180,6 @@ sealed class Tray : ApplicationContext
             return;
         }
         downloading = true;
-        updateItem.Enabled = false;
         if (window != null) window.Progress(0);
         string path = Path.Combine(updateDir, Updater.PackageName);
         Thread worker = new Thread(delegate()
@@ -220,11 +189,7 @@ sealed class Tray : ApplicationContext
             {
                 Updater.Download(offer, path, delegate(int percent)
                 {
-                    OnUi(delegate
-                    {
-                        updateItem.Text = Lang.T("Завантаження: ", "Downloading: ", "Загрузка: ") + percent + "%";
-                        if (window != null) window.Progress(percent);
-                    });
+                    OnUi(delegate { window.Progress(percent); });
                 });
             }
             catch (Exception exception) { error = exception.Message; }
@@ -249,10 +214,8 @@ sealed class Tray : ApplicationContext
         }
         downloading = false;
         offer.Url = null;  // The next click opens the download page instead.
-        updateItem.Enabled = true;
-        updateItem.Text = Lang.T("Відкрити сторінку завантаження", "Open the download page", "Открыть страницу загрузки");
         window.Failed(error);
-        window.Show();
+        ShowUpdateWindow();
     }
 
     void DeleteOldUpdate()
@@ -268,15 +231,27 @@ sealed class Tray : ApplicationContext
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    void SetStatus(string text)
+    // Texts for the player go to the main window.
+    void Say(string text)
     {
-        status.Text = text;
-        icon.Text = (Program.AppName + ": " + text).Substring(0, Math.Min(63, (Program.AppName + ": " + text).Length));
+        SendToOverlay("say " + text.Replace("\r", " ").Replace("\n", " "));
     }
 
-    void Balloon(string text, ToolTipIcon kind)
+    // This process has no window of its own, so its messages need an owner that is above the others.
+    static DialogResult Message(string text, MessageBoxButtons buttons, MessageBoxIcon kind)
     {
-        icon.ShowBalloonTip(5000, Program.AppName, text, kind);
+        using (Form owner = new Form { TopMost = true, ShowInTaskbar = false })
+        {
+            return MessageBox.Show(owner, text, Program.AppName, buttons, kind);
+        }
+    }
+
+    // On top of the other windows once, but without staying there and without taking the keyboard.
+    void ShowUpdateWindow()
+    {
+        window.Show();
+        window.TopMost = true;
+        window.TopMost = false;
     }
 
     void StopOverlay()
@@ -300,7 +275,7 @@ sealed class Tray : ApplicationContext
     {
         if (!HasPob(key))
         {
-            Balloon(Lang.T("Встановлено версію лише для PoE 2. Для PoE 1 завантаж повний інсталятор.", "Only the PoE 2 version is installed. For PoE 1 download the full installer.", "Установлена версия только для PoE 2. Для PoE 1 скачай полный установщик."), ToolTipIcon.Warning);
+            Say(Lang.T("Встановлено версію лише для PoE 2. Для PoE 1 завантаж повний інсталятор.", "Only the PoE 2 version is installed. For PoE 1 download the full installer.", "Установлена версия только для PoE 2. Для PoE 1 скачай полный установщик."));
             return;
         }
         if (key == game && process != null) return;
@@ -309,17 +284,14 @@ sealed class Tray : ApplicationContext
         try { File.WriteAllText(gamePath, game); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        if (automatic) Balloon(Lang.T("Перемикаюся на ", "Switching to ", "Переключаюсь на ") + GameName + "...", ToolTipIcon.Info);
-        StartOverlay();
+        // The player is in the game when the switch is automatic, so the window must not come up.
+        StartOverlay(automatic ? "minimized" : "settings");
     }
 
-    void StartOverlay()
+    void StartOverlay(string view)
     {
         StopOverlay();
         stopping = false;
-        poe1Item.Checked = game == "poe1";
-        poe2Item.Checked = game == "poe2";
-        SetStatus(GameName + Lang.T(": запуск...", ": starting...", ": запуск..."));
         try
         {
             lock (logLock)
@@ -329,7 +301,7 @@ sealed class Tray : ApplicationContext
             }
             ProcessStartInfo info = new ProcessStartInfo();
             info.FileName = overlay;
-            info.Arguments = "-I -X utf8 \"" + Path.Combine(appDir, "src", "overlay.py") + "\" --game " + game + " --parent-pid "
+            info.Arguments = "-I -X utf8 \"" + Path.Combine(appDir, "src", "overlay.py") + "\" --game " + game + " --window " + view + " --parent-pid "
                 + Process.GetCurrentProcess().Id;
             info.WorkingDirectory = appDir;
             info.UseShellExecute = false;
@@ -353,8 +325,10 @@ sealed class Tray : ApplicationContext
         }
         catch (Exception error)
         {
-            SetStatus(Lang.T("Помилка запуску", "Start failed", "Ошибка запуска"));
-            Balloon(Lang.T("Не вдалося запустити оверлей: ", "Could not start the overlay: ", "Не удалось запустить оверлей: ") + error.Message, ToolTipIcon.Error);
+            process = null;
+            Message(Lang.T("Не вдалося запустити програму: ", "Could not start the program: ", "Не удалось запустить программу: ") + error.Message,
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ui.BeginInvoke((MethodInvoker)Quit);
         }
     }
 
@@ -371,43 +345,20 @@ sealed class Tray : ApplicationContext
     void HandleLine(string line)
     {
         lastLine = line;
-        if (line.StartsWith("READY "))
-        {
-            SetStatus(GameName + Lang.T(": працює", ": running", ": работает"));
-            Balloon(GameName + ": " + line.Substring("READY ".Length), ToolTipIcon.Info);
-        }
-        else if (line.StartsWith("SWITCH_GAME "))
-        {
-            SwitchGame(line.Substring("SWITCH_GAME ".Length).Trim(), true);
-        }
+        if (line.StartsWith("SWITCH_GAME ")) SwitchGame(line.Substring("SWITCH_GAME ".Length).Trim(), true);
+        else if (line.StartsWith("GAME ")) SwitchGame(line.Substring("GAME ".Length).Trim(), false);
         else if (line == "NEED_BUILD")
         {
-            SetStatus(GameName + Lang.T(": немає білду", ": no build", ": нет билда"));
-            Balloon(string.Format(Lang.T("Імпортуй персонажа {0} в Path of Building і натисни Save.",
-                "Import your {0} character in Path of Building and press Save.",
-                "Импортируй персонажа {0} в Path of Building и нажми Save."), GameName), ToolTipIcon.Info);
             if (!openedPob) { openedPob = true; OpenPob(); }
         }
-        else if (line.StartsWith("KEYS_BUSY "))
-        {
-            Balloon(string.Format(Lang.T("Клавішу {0} зайняла інша програма. Вибери іншу: меню «Налаштування».",
-                "Another program already uses {0}. Choose another key in \"Settings\".",
-                "Клавишу {0} заняла другая программа. Выбери другую: меню «Настройки»."), line.Substring("KEYS_BUSY ".Length)), ToolTipIcon.Warning);
-        }
-        else if (line == "OPEN_POB")
-        {
-            OpenPob();
-        }
+        else if (line == "OPEN_POB") OpenPob();
+        else if (line == "UPDATE") CheckForUpdate(true);
+        else if (line == "LOG") OpenLog();
+        else if (line == "ABOUT") ShowAbout();
         else if (line == "LANGUAGE")
         {
             Lang.Load(Program.SettingsPath);
-            BuildMenu();
-            StartOverlay();
-            SendToOverlay("open_settings");
-        }
-        else if (line.StartsWith("RELOADED "))
-        {
-            SetStatus(GameName + Lang.T(": працює", ": running", ": работает"));
+            StartOverlay("settings");
         }
     }
 
@@ -415,24 +366,33 @@ sealed class Tray : ApplicationContext
     {
         if (stopping || finished != process) return;
         process = null;
-        SetStatus(Lang.T("Зупинено", "Stopped", "Остановлено"));
-        Balloon(Lang.T("Оверлей зупинився. ", "The overlay has stopped. ", "Оверлей остановился. ") + lastLine, ToolTipIcon.Warning);
+        if (finished.ExitCode == ClosedByPlayer)
+        {
+            Quit();
+            return;
+        }
+        if (Message(Lang.T("Програма зупинилася. Запустити її знову?", "The program has stopped. Start it again?", "Программа остановилась. Запустить её снова?")
+            + "\n\n" + lastLine, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) StartOverlay("gear");
+        else Quit();
+    }
+
+    // The shortcut was started again while the program is running.
+    void ShowWindow()
+    {
+        if (process != null) SendToOverlay("show");
     }
 
     void SendToOverlay(string command)
     {
         try
         {
-            if (process != null && !process.HasExited)
-            {
-                process.StandardInput.WriteLine(command);
-                process.StandardInput.Flush();
-                return;
-            }
+            if (process == null || process.HasExited) return;
+            byte[] line = new UTF8Encoding(false).GetBytes(command + "\n");
+            process.StandardInput.BaseStream.Write(line, 0, line.Length);
+            process.StandardInput.BaseStream.Flush();
         }
         catch (IOException) { }
         catch (InvalidOperationException) { }
-        Balloon(Lang.T("Оверлей не працює. Натисни «Перезапустити оверлей».", "The overlay is not running. Choose \"Restart overlay\".", "Оверлей не работает. Нажми «Перезапустить оверлей»."), ToolTipIcon.Warning);
     }
 
     void OpenPob()
@@ -458,7 +418,7 @@ sealed class Tray : ApplicationContext
         }
         catch (Exception error)
         {
-            Balloon(Lang.T("Не вдалося відкрити Path of Building: ", "Could not open Path of Building: ", "Не удалось открыть Path of Building: ") + error.Message, ToolTipIcon.Error);
+            Say(Lang.T("Не вдалося відкрити Path of Building: ", "Could not open Path of Building: ", "Не удалось открыть Path of Building: ") + error.Message);
         }
     }
 
@@ -509,60 +469,13 @@ sealed class Tray : ApplicationContext
             "При запуске программа один раз спрашивает api.github.com, есть ли новая версия, и обновляется только после твоего клика. " +
             "Цены с poe.ninja обновляются через хранилище программы на GitHub.", "", "Версия " + AppInfo.Version };
         string text = Lang.T(string.Join("\n", uk), string.Join("\n", en), string.Join("\n", ru));
-        MessageBox.Show(text + "\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer, Program.AppName);
+        Message(text + "\n" + AppInfo.ReleasesUrl + "\n\n" + Program.Disclaimer, MessageBoxButtons.OK, MessageBoxIcon.None);
     }
 
     void Quit()
     {
         StopOverlay();
-        icon.Visible = false;
-        icon.Dispose();
         ExitThread();
-    }
-}
-
-// The tray menu in the colours of the main window.
-sealed class DarkMenu : ProfessionalColorTable
-{
-    static readonly Color Back = Color.FromArgb(26, 23, 20), Hover = Color.FromArgb(61, 53, 43), Line = Color.FromArgb(61, 53, 43);
-    static readonly Color Text = Color.FromArgb(236, 228, 214), Muted = Color.FromArgb(168, 156, 138);
-
-    public override Color ToolStripDropDownBackground { get { return Back; } }
-    public override Color ImageMarginGradientBegin { get { return Back; } }
-    public override Color ImageMarginGradientMiddle { get { return Back; } }
-    public override Color ImageMarginGradientEnd { get { return Back; } }
-    public override Color MenuBorder { get { return Line; } }
-    public override Color MenuItemBorder { get { return Hover; } }
-    public override Color MenuItemSelected { get { return Hover; } }
-    public override Color SeparatorDark { get { return Line; } }
-    public override Color SeparatorLight { get { return Back; } }
-    public override Color CheckBackground { get { return Color.FromArgb(211, 174, 98); } }
-    public override Color CheckSelectedBackground { get { return Color.FromArgb(230, 196, 125); } }
-    public override Color CheckPressedBackground { get { return Color.FromArgb(230, 196, 125); } }
-    public override Color ButtonSelectedBorder { get { return Line; } }
-
-    sealed class Renderer : ToolStripProfessionalRenderer
-    {
-        public Renderer() : base(new DarkMenu()) { RoundedEdges = false; }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            e.TextColor = e.Item.Enabled ? Text : Muted;
-            if (e.Item.Enabled) { base.OnRenderItemText(e); return; }
-            // The base class always draws disabled text in system grey.
-            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, Muted, e.TextFormat);
-        }
-
-        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
-        {
-            e.ArrowColor = Text;
-            base.OnRenderArrow(e);
-        }
-    }
-
-    public static void Apply(ContextMenuStrip menu)
-    {
-        menu.Renderer = new Renderer();
     }
 }
 

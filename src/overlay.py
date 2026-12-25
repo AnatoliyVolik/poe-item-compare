@@ -29,7 +29,7 @@ from i18n import set_language, t  # noqa: E402
 from main_window import KEY_HINTS, TABS, MainWindow  # noqa: E402
 from notes import Notes, NoteWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
-from games import GAMES, game_for_window, slot_label, weapon_set  # noqa: E402
+from games import GAMES, ROOT, game_for_window, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, has_best, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
 from maps import MapRules, judge_map, map_card, parse_map  # noqa: E402
@@ -37,6 +37,7 @@ from trade import parse_item  # noqa: E402
 from upgrades import analyse_slot  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
 from settings import ACTIONS, KEYS, Settings  # noqa: E402
+from taskbar import PROGRAM_ID, taskbar_identity  # noqa: E402
 from theme import BG, WARN, age_text, screen_scale, short_verdict  # noqa: E402
 
 ICON = pathlib.Path(__file__).resolve().parent / "icons" / "app.ico"
@@ -71,6 +72,7 @@ SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 7
 APPROXIMATE_TYPES = ("Flask", "Tincture", "Jewel")
 CURSOR_LEAVE_PX = 160
 MAX_SLOTS = 3
+CLOSED_BY_PLAYER = 10  # Exit code; the same number is in Launcher.cs.
 PER_WEAPON_SET = 2
 PRICE_ROWS = 16
 PRICE_SECONDS = 20
@@ -777,11 +779,14 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
 
 
 def read_launcher_commands(events):
-    """The tray app asks for the gear window through standard input."""
+    """The launcher shows the window and its own messages through standard input."""
     try:
         for line in sys.stdin:
-            if line.startswith("open_") and line.strip()[len("open_"):] in dict(TABS):
-                events.put(("open", line.strip()[len("open_"):]))
+            command, _, text = line.strip().partition(" ")
+            if command == "show":
+                events.put(("show", None))
+            elif command == "say":
+                events.put(("say", text))
     except (OSError, ValueError):
         pass
 
@@ -880,6 +885,7 @@ def main():
     parser.add_argument("--trade-hotkey", choices=KEYS)
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--game", default="poe1", choices=GAMES)
+    parser.add_argument("--window", default="gear", choices=[*dict(TABS), "minimized"], help="what to show at the start")
     parser.add_argument("--no-log", action="store_true", help="do not read the game's Client.txt")
     parser.add_argument("--parent-pid", type=int, help="exit when this launcher process ends")
     args = parser.parse_args()
@@ -894,7 +900,7 @@ def main():
     set_language(settings.language)
     C.windll.user32.SetProcessDPIAware()
     # Without its own name the taskbar groups the window with other Python programs.
-    C.windll.shell32.SetCurrentProcessExplicitAppUserModelID(C.c_wchar_p("AnatoliyVolik.PoEItemCompare"))
+    C.windll.shell32.SetCurrentProcessExplicitAppUserModelID(C.c_wchar_p(PROGRAM_ID))
     overlay = Overlay(settings)
     events, commands, stop = queue.Queue(), queue.Queue(), threading.Event()
     game = GAMES[args.game]
@@ -925,16 +931,33 @@ def main():
         overlay.apply(settings)
         commands.put(("settings", settings.codes(), settings.profile))
 
+    closed = []
+
+    def close():
+        closed.append(True)
+        overlay.root.destroy()
+
+    def tell_launcher(command):
+        user32.AllowSetForegroundWindow(-1)  # Its answer is a window of another process.
+        print(command, flush=True)
+
     map_rules = MapRules(game.user_dir / "maps.json")
     notes, farm = Notes(game.user_dir / "notes.json"), FarmLog(game.user_dir / "farm.json")
     note = NoteWindow(overlay.root, overlay.click_through, screen_scale(overlay.root))
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
-                        settings_changed, args.game, map_rules, notes, farm, lambda: note.refresh(notes))
+                        settings_changed, args.game, map_rules, notes, farm, lambda: note.refresh(notes),
+                        close=close, tell=tell_launcher if args.parent_pid else None)
     panel = window.gear
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
     window.upgrades.set_league(store.book and store.book.league)
     window.set_book(store.book)
+    if args.parent_pid:
+        taskbar_identity(window.win, ROOT.parent / "PoE Item Compare.exe")
+    if args.window == "minimized":
+        window.minimize()
+    else:
+        window.present(args.window)
 
     def keep_prices():
         while not stop.is_set():
@@ -977,10 +1000,11 @@ def main():
                                               "price": store.book.price_label(entry)}}, x, y)
                 elif kind == "bag":
                     window.farm.show_bag(*value)
-                    window.present("farm")
+                    window.present("farm", True)
                 elif kind == "area":
                     window.farm.entered(*value)
                 elif kind == "ready":
+                    window.notify("build", "")
                     print(f"BUILD {value}", flush=True)
                     keys = [f"{settings.keys[action]} {t(text)}" for action, text in KEY_HINTS[:5]]
                     print("READY " + t("Наведи курсор на річ у грі: {keys}.", keys=", ".join(keys)), flush=True)
@@ -991,7 +1015,7 @@ def main():
                 elif kind == "gear_candidate":
                     overlay.hide()
                     panel.show_candidate(value)
-                    window.present("gear")
+                    window.present("gear", True)
                 elif kind == "upgrades":
                     window.upgrades.show(*value)
                 elif kind == "gear_message":
@@ -999,14 +1023,16 @@ def main():
                 elif kind == "trade":
                     overlay.hide()
                     window.trade.show_item(*value)
-                    window.present("trade")
-                elif kind == "open":
-                    window.present(value)
+                    window.present("trade", True)
+                elif kind == "show":
+                    window.present(window.current)
+                    window.win.focus_force()
+                elif kind == "say":
+                    window.notify("launcher", value)
                 elif kind == "keys_busy":
                     names = [settings.keys[ACTIONS[index]] for index in value]
                     window.options.show_busy(names)
-                    if names:
-                        print(f"KEYS_BUSY {', '.join(names)}", flush=True)
+                    window.notify("keys", window.options.busy["text"])
                 elif kind == "prices":
                     card, entries, area, x, y = value
                     note.refresh(notes)
@@ -1018,6 +1044,7 @@ def main():
                 elif kind == "switch_game":
                     print(f"SWITCH_GAME {value}", flush=True)
                 elif kind == "need_build":
+                    window.notify("build", t("Імпортуй персонажа в Path of Building і натисни Save."))
                     print("NEED_BUILD", flush=True)
                 elif kind == "reloaded":
                     print(f"RELOADED {value}", flush=True)
@@ -1027,6 +1054,8 @@ def main():
                     return
         except queue.Empty:
             pass
+        if closed:
+            return
         if parent and kernel32.WaitForSingleObject(parent, 0) == WAIT_OBJECT_0:
             overlay.root.destroy()
             return
@@ -1041,6 +1070,8 @@ def main():
     stop.set()
     farm.pause()
     thread.join(timeout=1)
+    if closed:
+        sys.exit(CLOSED_BY_PLAYER)
 
 
 if __name__ == "__main__":

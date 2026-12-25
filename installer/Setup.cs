@@ -100,7 +100,7 @@ static class Installer
 
     public static void CheckClosed()
     {
-        if (IsRunning()) throw new InvalidOperationException(Lang.T("Спочатку закрий програму через значок у треї.", "Close the program from its tray icon first.", "Сначала закрой программу через значок в трее."));
+        if (IsRunning()) throw new InvalidOperationException(Lang.T("Спочатку закрий програму.", "Close the program first.", "Сначала закрой программу."));
     }
 
     public static void Install(string package, string folder, Action<int> progress)

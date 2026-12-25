@@ -17,7 +17,7 @@ from strategies import Strategies
 from strategy_panel import StrategyPanel
 from trade_panel import TradePanel
 from upgrade_panel import UpgradePanel
-from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
+from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Button, Choice, Fonts, ScrollArea, dark_title_bar, install_styles,
                    label, screen_scale)
 
 WIDTH, HEIGHT = 860, 800
@@ -46,7 +46,7 @@ def sample():
 
 
 class SettingsPanel(tk.Frame):
-    def __init__(self, parent, fonts, settings, changed):
+    def __init__(self, parent, fonts, settings, changed, game, tell):
         super().__init__(parent, bg=BG)
         self.fonts, self.settings, self.changed = fonts, settings, changed
         px = fonts.px
@@ -79,7 +79,22 @@ class SettingsPanel(tk.Frame):
         self.preview = tk.Canvas(body, bg=BG, highlightthickness=0, bd=0)
         self.preview.pack(anchor="w", pady=(px(12), px(20)))
         self.view = CardView(self.preview, 1)
+        if tell:
+            self.program(body, game, tell)
         self.refresh()
+
+    def program(self, body, game, tell):
+        """What only the launcher can do."""
+        px = self.fonts.px
+        self.section(body, t("Гра"))
+        Choice(body, self.fonts, [(key, item.name) for key, item in GAMES.items()], game,
+               lambda key: tell(f"GAME {key}")).pack(anchor="w")
+        label(body, self.fonts, t("Програма й сама перемикається на гру, у якій ти зараз"), MUTED).pack(anchor="w", pady=(px(5), 0))
+        self.section(body, t("Програма"))
+        row = tk.Frame(body, bg=BG)
+        row.pack(anchor="w", pady=(0, px(20)))
+        for text, command in ((t("Перевірити оновлення"), "UPDATE"), (t("Журнал"), "LOG"), (t("Про програму"), "ABOUT")):
+            Button(row, self.fonts, text, lambda command=command: tell(command)).pack(side="left", padx=(0, px(8)))
 
     def section(self, parent, title):
         px = self.fonts.px
@@ -119,7 +134,7 @@ class SettingsPanel(tk.Frame):
 
 class MainWindow:
     def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None,
-                 strategies_path=None):
+                 strategies_path=None, close=None, tell=None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -129,9 +144,12 @@ class MainWindow:
         self.win.title(title)
         self.win.configure(bg=BG)
         self.win.minsize(px(790), px(440))
-        self.win.attributes("-topmost", True)
-        self.win.protocol("WM_DELETE_WINDOW", self.win.withdraw)
-        self.win.bind("<Escape>", lambda _: self.win.withdraw())
+        self.close = close or self.win.withdraw
+        self.over_game = False  # Opened with a key in the game: stays above it until minimized.
+        self.win.protocol("WM_DELETE_WINDOW", self.close_pressed)
+        self.win.bind("<Escape>", lambda _: self.win.iconify())
+        self.win.bind("<Map>", self.shown)
+        self.win.bind("<Unmap>", self.minimized)
         self.win.bind("<MouseWheel>", self.wheel)
 
         bar = tk.Frame(self.win, bg=PANEL, padx=px(8))
@@ -153,6 +171,8 @@ class MainWindow:
 
         self.hints = tk.Frame(self.win, bg=PANEL, padx=px(20), pady=px(8))
         self.hints.pack(side="bottom", fill="x")
+        self.notices = {}
+        self.notice = label(self.win, self.fonts, "", WARN, 13, wrap=740)
         holder = tk.Frame(self.win, bg=BG)
         holder.pack(fill="both", expand=True)
         self.gear = GearPanel(holder, self.fonts, send, open_pob)
@@ -170,7 +190,7 @@ class MainWindow:
         self.strategies = StrategyPanel(holder, self.fonts, store, farm, self.farm_strategy, titles_changed)
         titles_changed()
         self.notes = NotesPanel(holder, self.fonts, notes or Notes(GAMES[game].user_dir / "notes.json"), note_changed)
-        self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed)
+        self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed, game, tell)
         self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps, "farm": self.farm,
                       "strategies": self.strategies, "notes": self.notes,
                       "settings": self.options}
@@ -222,14 +242,48 @@ class MainWindow:
         self.select("farm")
         return True
 
-    def present(self, name):
-        self.select(name)
+    def notify(self, topic, text):
+        """A warning above the key hints, on every tab; an empty text removes the one on that topic."""
+        self.notices[topic] = text
+        text = "\n".join(filter(None, self.notices.values()))
+        self.notice.configure(text=text)
+        if text:
+            self.notice.pack(side="bottom", fill="x", padx=self.fonts.px(20), pady=self.fonts.px(8), after=self.hints)
+        else:
+            self.notice.pack_forget()
+
+    def close_pressed(self):
+        # Closing a window that came up during the game must not switch the keys off.
+        if self.over_game:
+            self.win.iconify()
+        else:
+            self.close()
+
+    def shown(self, event):
+        if event.widget is self.win:
+            self.win.attributes("-topmost", self.over_game)
+
+    def minimized(self, event):
+        if event.widget is self.win:
+            self.over_game = False
+
+    def minimize(self):
+        self.place()
+        self.win.iconify()
+
+    def place(self):
         if not self.placed:
             px, screen = self.fonts.px, (self.win.winfo_screenwidth(), self.win.winfo_screenheight())
             width, height = px(WIDTH), min(px(HEIGHT), screen[1] - px(110))
             self.win.geometry(f"{width}x{height}+{max(0, screen[0] - width - px(40))}+{px(40)}")
             dark_title_bar(self.win)
             self.placed = True
+
+    def present(self, name, over_game=False):
+        self.select(name)
+        self.place()
+        self.over_game = over_game
+        self.win.attributes("-topmost", over_game)
         self.win.deiconify()
         self.win.lift()
         if name == "prices":

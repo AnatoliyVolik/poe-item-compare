@@ -19,8 +19,8 @@ The installer has no digital signature yet, so Windows may show an "unknown publ
 
 **First start**
 
-1. Install and start the program. Its icon appears in the tray near the clock.
-2. Right-click the icon and choose **Open Path of Building**.
+1. Install and start the program. Its window opens; you can minimize it to the taskbar while you play.
+2. On the **Gear** tab press **Open PoB**.
 3. Open a build, go to **Import/Export Build**, press **Authorize with Path of Exile**, then import your character's passive tree, items and skills.
 4. Press **Save**.
 5. In the game, point at an item and press **F8**.
@@ -57,8 +57,8 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 
 **Первый запуск**
 
-1. Установи и запусти программу. Её значок появится в трее возле часов.
-2. Нажми на значок правой кнопкой и выбери **Открыть Path of Building**.
+1. Установи и запусти программу. Откроется её окно; во время игры его можно свернуть на панель задач.
+2. На вкладке **Снаряжение** нажми **Открыть PoB**.
 3. Открой билд, зайди в **Import/Export Build**, нажми **Authorize with Path of Exile**, затем импортируй дерево, вещи и умения персонажа.
 4. Нажми **Save**.
 5. В игре наведи курсор на вещь и нажми **F8**.
@@ -91,7 +91,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
   На мапі показує властивості, небезпечні саме для твого білда.
 - **F10**: додати вдягнуту річ у панель «Спорядження», де можна повернути все як у PoB.
 - **F7**: ціни. Програма читає назви з вікна гри (нагороди експедиції, ритуалу тощо), підписує ціну біля кожної
-  і виділяє найдорожчу. Для предмета під курсором показує ціну стосу. Усі ціни за категоріями: пункт «Ціни» в треї.
+  і виділяє найдорожчу. Для предмета під курсором показує ціну стосу. Усі ціни за категоріями: вкладка «Ціни».
 - **F6**: оцінка речі. Унікальні отримують ціну з poe.ninja, для рідкісних програма складає пошук схожих за
   властивостями і відкриває його на офіційному торговому сайті в браузері. Сама програма торговий сайт не опитує.
 - **F5**: що варто скрафтити на речі під курсором: які префікси й суфікси дадуть білду найбільше.
@@ -113,7 +113,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 ### Встановлення
 
 Завантаж `PoE Item Compare Setup.exe` зі сторінки [Releases](https://github.com/AnatoliyVolik/poe-item-compare/releases/latest)
-і запусти. Після встановлення відкрий Path of Building з меню програми в треї, імпортуй персонажа і збережи білд.
+і запусти. Після встановлення відкрий Path of Building кнопкою на вкладці «Спорядження», імпортуй персонажа і збережи білд.
 
 Граєш лише в PoE 2? Візьми `PoE2.Item.Compare.Setup.exe`, він приблизно вчетверо менший. PoE 1 можна додати пізніше: встанови повний інсталятор у ту саму папку.
 
