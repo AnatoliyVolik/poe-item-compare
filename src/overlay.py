@@ -785,6 +785,8 @@ def read_launcher_commands(events):
             command, _, text = line.strip().partition(" ")
             if command == "show":
                 events.put(("show", None))
+            elif command == "open" and text in dict(TABS):
+                events.put(("show", text))
             elif command == "say":
                 events.put(("say", text))
     except (OSError, ValueError):
@@ -1025,7 +1027,7 @@ def main():
                     window.trade.show_item(*value)
                     window.present("trade", True)
                 elif kind == "show":
-                    window.present(window.current)
+                    window.present(value or window.current)
                     window.win.focus_force()
                 elif kind == "say":
                     window.notify("launcher", value)

@@ -19,7 +19,7 @@ The installer has no digital signature yet, so Windows may show an "unknown publ
 
 **First start**
 
-1. Install and start the program. Its window opens; you can minimize it to the taskbar while you play.
+1. Install and start the program. Its window opens; you can minimize it to the taskbar while you play. The icon near the clock has a menu with the same functions.
 2. On the **Gear** tab press **Open PoB**.
 3. Open a build, go to **Import/Export Build**, press **Authorize with Path of Exile**, then import your character's passive tree, items and skills.
 4. Press **Save**.
@@ -57,7 +57,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 
 **Первый запуск**
 
-1. Установи и запусти программу. Откроется её окно; во время игры его можно свернуть на панель задач.
+1. Установи и запусти программу. Откроется её окно; во время игры его можно свернуть на панель задач. У значка возле часов есть меню с теми же функциями.
 2. На вкладке **Снаряжение** нажми **Открыть PoB**.
 3. Открой билд, зайди в **Import/Export Build**, нажми **Authorize with Path of Exile**, затем импортируй дерево, вещи и умения персонажа.
 4. Нажми **Save**.

@@ -63,12 +63,19 @@ static class Program
     }
 }
 
-// Starts the overlay process, which has the main window, and keeps the program up to date. Has no window or tray icon of its own.
+// Starts the overlay process, which has the main window, and keeps the program up to date. Its tray icon has the same functions as the window.
 sealed class Host : ApplicationContext
 {
     [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int processId);
+
+    [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    readonly NotifyIcon icon = new NotifyIcon();
+    readonly ToolStripMenuItem status = new ToolStripMenuItem();
+    readonly ToolStripMenuItem poe1Item = new ToolStripMenuItem("PoE 1");
+    readonly ToolStripMenuItem poe2Item = new ToolStripMenuItem("PoE 2");
     const int ClosedByPlayer = 10;  // The same number is in overlay.py.
 
     readonly Control ui = new Control();
@@ -89,6 +96,8 @@ sealed class Host : ApplicationContext
     bool stopping;
     bool openedPob;
 
+    string GameName { get { return game == "poe2" ? "PoE 2" : "PoE 1"; } }
+
     string PobExe
     {
         get
@@ -108,6 +117,14 @@ sealed class Host : ApplicationContext
     {
         IntPtr handle = ui.Handle;
         GC.KeepAlive(handle);
+        status.Enabled = false;
+        poe1Item.Click += delegate { SwitchGame("poe1", false); };
+        poe2Item.Click += delegate { SwitchGame("poe2", false); };
+        BuildMenu();
+        icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        icon.Text = Program.AppName;
+        icon.Visible = true;
+        icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowWindow(); };
         ThreadPool.RegisterWaitForSingleObject(show, delegate { OnUi(ShowWindow); }, null, Timeout.Infinite, false);
         try
         {
@@ -119,6 +136,33 @@ sealed class Host : ApplicationContext
         DeleteOldUpdate();
         StartOverlay("gear");
         CheckForUpdate(false);
+    }
+
+    void BuildMenu()
+    {
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add(Lang.T("Відкрити вікно", "Open the window", "Открыть окно"), null, delegate { ShowWindow(); });
+        menu.Items.Add(status);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("Спорядження", "Gear", "Снаряжение"), null, delegate { OpenTab("gear"); });
+        menu.Items.Add(Lang.T("Ціни", "Prices", "Цены"), null, delegate { OpenTab("prices"); });
+        menu.Items.Add(Lang.T("Оцінка речі", "Price check", "Оценка вещи"), null, delegate { OpenTab("trade"); });
+        menu.Items.Add(Lang.T("Налаштування", "Settings", "Настройки"), null, delegate { OpenTab("settings"); });
+        menu.Items.Add(new ToolStripSeparator());
+        ToolStripMenuItem games = new ToolStripMenuItem(Lang.T("Гра", "Game", "Игра"));
+        games.DropDownItems.Add(poe1Item);
+        games.DropDownItems.Add(poe2Item);
+        menu.Items.Add(games);
+        menu.Items.Add(Lang.T("Відкрити Path of Building", "Open Path of Building", "Открыть Path of Building"), null, delegate { OpenPob(); });
+        menu.Items.Add(Lang.T("Перезапустити", "Restart", "Перезапустить"), null, delegate { StartOverlay("gear"); });
+        menu.Items.Add(Lang.T("Журнал", "Log", "Журнал"), null, delegate { OpenLog(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("Перевірити оновлення", "Check for updates", "Проверить обновления"), null, delegate { CheckForUpdate(true); });
+        menu.Items.Add(Lang.T("Про програму", "About", "О программе"), null, delegate { ShowAbout(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("Вихід", "Exit", "Выход"), null, delegate { Quit(); });
+        DarkMenu.Apply(menu);
+        icon.ContextMenuStrip = menu;
     }
 
     // One look at the latest release on GitHub per launch (or click in the settings).
@@ -231,6 +275,12 @@ sealed class Host : ApplicationContext
         catch (System.ComponentModel.Win32Exception) { }
     }
 
+    void SetStatus(string text)
+    {
+        status.Text = text;
+        icon.Text = (Program.AppName + ": " + text).Substring(0, Math.Min(63, (Program.AppName + ": " + text).Length));
+    }
+
     // Texts for the player go to the main window.
     void Say(string text)
     {
@@ -292,6 +342,9 @@ sealed class Host : ApplicationContext
     {
         StopOverlay();
         stopping = false;
+        poe1Item.Checked = game == "poe1";
+        poe2Item.Checked = game == "poe2";
+        SetStatus(GameName + Lang.T(": запуск...", ": starting...", ": запуск..."));
         try
         {
             lock (logLock)
@@ -347,8 +400,10 @@ sealed class Host : ApplicationContext
         lastLine = line;
         if (line.StartsWith("SWITCH_GAME ")) SwitchGame(line.Substring("SWITCH_GAME ".Length).Trim(), true);
         else if (line.StartsWith("GAME ")) SwitchGame(line.Substring("GAME ".Length).Trim(), false);
+        else if (line.StartsWith("READY ") || line.StartsWith("RELOADED ")) SetStatus(GameName + Lang.T(": працює", ": running", ": работает"));
         else if (line == "NEED_BUILD")
         {
+            SetStatus(GameName + Lang.T(": немає білду", ": no build", ": нет билда"));
             if (!openedPob) { openedPob = true; OpenPob(); }
         }
         else if (line == "OPEN_POB") OpenPob();
@@ -358,6 +413,7 @@ sealed class Host : ApplicationContext
         else if (line == "LANGUAGE")
         {
             Lang.Load(Program.SettingsPath);
+            BuildMenu();
             StartOverlay("settings");
         }
     }
@@ -376,10 +432,17 @@ sealed class Host : ApplicationContext
         else Quit();
     }
 
-    // The shortcut was started again while the program is running.
+    // From the tray icon, or the shortcut was started again while the program is running.
     void ShowWindow()
     {
-        if (process != null) SendToOverlay("show");
+        AllowSetForegroundWindow(-1);
+        SendToOverlay("show");
+    }
+
+    void OpenTab(string name)
+    {
+        AllowSetForegroundWindow(-1);
+        SendToOverlay("open " + name);
     }
 
     void SendToOverlay(string command)
@@ -475,7 +538,54 @@ sealed class Host : ApplicationContext
     void Quit()
     {
         StopOverlay();
+        icon.Visible = false;
+        icon.Dispose();
         ExitThread();
+    }
+}
+
+// The tray menu in the colours of the main window.
+sealed class DarkMenu : ProfessionalColorTable
+{
+    static readonly Color Back = Color.FromArgb(26, 23, 20), Hover = Color.FromArgb(61, 53, 43), Line = Color.FromArgb(61, 53, 43);
+    static readonly Color Text = Color.FromArgb(236, 228, 214), Muted = Color.FromArgb(168, 156, 138);
+
+    public override Color ToolStripDropDownBackground { get { return Back; } }
+    public override Color ImageMarginGradientBegin { get { return Back; } }
+    public override Color ImageMarginGradientMiddle { get { return Back; } }
+    public override Color ImageMarginGradientEnd { get { return Back; } }
+    public override Color MenuBorder { get { return Line; } }
+    public override Color MenuItemBorder { get { return Hover; } }
+    public override Color MenuItemSelected { get { return Hover; } }
+    public override Color SeparatorDark { get { return Line; } }
+    public override Color SeparatorLight { get { return Back; } }
+    public override Color CheckBackground { get { return Color.FromArgb(211, 174, 98); } }
+    public override Color CheckSelectedBackground { get { return Color.FromArgb(230, 196, 125); } }
+    public override Color CheckPressedBackground { get { return Color.FromArgb(230, 196, 125); } }
+    public override Color ButtonSelectedBorder { get { return Line; } }
+
+    sealed class Renderer : ToolStripProfessionalRenderer
+    {
+        public Renderer() : base(new DarkMenu()) { RoundedEdges = false; }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Text : Muted;
+            if (e.Item.Enabled) { base.OnRenderItemText(e); return; }
+            // The base class always draws disabled text in system grey.
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, Muted, e.TextFormat);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Text;
+            base.OnRenderArrow(e);
+        }
+    }
+
+    public static void Apply(ContextMenuStrip menu)
+    {
+        menu.Renderer = new Renderer();
     }
 }
 
