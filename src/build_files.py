@@ -9,12 +9,16 @@ import json
 import os
 import pathlib
 import re
+import time
 import zipfile
 import zlib
 import xml.etree.ElementTree as ET
 
+from collections import Counter
+
 from compare import decode_build_code
 from games import GAMES
+from passive_tree import PassiveTree
 
 MAX_BYTES = 20_000_000
 DOCUMENTS = 5
@@ -32,13 +36,13 @@ def planner_folder():
     return pathlib.Path(documents) / "My Games" / "Path of Exile 2" / "BuildPlanner"
 
 
-def current_nodes(pob_dir=GAMES["poe2"].pob_dir):
-    """Ids of all nodes of the newest tree Path of Building knows; empty when it cannot be read."""
+def current_tree(pob_dir=GAMES["poe2"].pob_dir):
+    """The newest tree Path of Building knows; empty when it cannot be read."""
     trees = tree_folders(pob_dir)
     if not trees:
-        return frozenset()
+        return PassiveTree()
     newest = max(trees, key=lambda path: tuple(map(int, path.name.split("_"))))
-    return frozenset(re.findall(r'stringId="([^"]+)"', (newest / "tree.lua").read_text(encoding="utf-8", errors="replace")))
+    return PassiveTree((newest / "tree.lua").read_text(encoding="utf-8", errors="replace"))
 
 
 def parse_build(data):
@@ -134,6 +138,30 @@ def entry_id(entry):
     return entry.get("id") if isinstance(entry, dict) else entry
 
 
+def taken_nodes(build):
+    """Every node of the build with its weapon set: 1, 2 or 0 for both."""
+    taken = {}
+    for entry in build.get("passives") or []:
+        weapon = entry.get("weapon_set") if isinstance(entry, dict) else 0
+        node = entry_id(entry)
+        if isinstance(node, str):
+            taken[node] = weapon if weapon in (1, 2) and taken.get(node, weapon) == weapon else 0
+    return taken
+
+
+def repaired(build, tree, note):
+    """(the build with one unbroken path, how many nodes were added, how many left out)."""
+    added, dropped = tree.repair(taken_nodes(build))
+    dropped = dropped | {node for node in taken_nodes(build) if node not in tree.nodes}
+    kept = [entry for entry in build["passives"] if entry_id(entry) not in dropped]
+    picks = Counter(entry["additional_text"] for entry in kept if isinstance(entry, dict) and entry_id(entry) in tree.attributes
+                    and str(entry.get("additional_text")).startswith("Allocate "))
+    for node, weapon in sorted(added.items()):
+        text = [picks.most_common(1)[0][0]] if picks and node in tree.attributes else []
+        kept.append({"id": node, "weapon_set": weapon, "additional_text": "\n".join([*text, note])})
+    return {**build, "passives": kept}, len(added), len(dropped)
+
+
 class _FileOperation(C.Structure):
     _fields_ = [("hwnd", W.HWND), ("func", W.UINT), ("source", W.LPCWSTR), ("target", W.LPCWSTR), ("flags", W.WORD),
                 ("aborted", W.BOOL), ("mappings", C.c_void_p), ("title", W.LPCWSTR)]
@@ -145,16 +173,26 @@ def to_recycle_bin(path):
         raise OSError(f"could not remove {path.name}")
 
 
+def patiently(action, *args):
+    """The game reads a changed file at once, and Windows keeps the file busy for that moment."""
+    for _ in range(9):
+        try:
+            return action(*args)
+        except OSError:
+            time.sleep(0.15)
+    return action(*args)
+
+
 class BuildFiles:
-    def __init__(self, folder=None, nodes=None, discard=to_recycle_bin):
+    def __init__(self, folder=None, tree=None, discard=to_recycle_bin):
         self.folder = pathlib.Path(folder or planner_folder())
-        self._nodes, self.discard = nodes, discard
+        self._tree, self.discard = tree, discard
 
     @property
-    def nodes(self):
-        if self._nodes is None:
-            self._nodes = current_nodes()
-        return self._nodes
+    def tree(self):
+        if self._tree is None:
+            self._tree = current_tree()
+        return self._tree
 
     def list(self):
         """The builds the game offers, by name."""
@@ -166,10 +204,11 @@ class BuildFiles:
                 continue
             if build:
                 passives = [entry_id(entry) for entry in build.get("passives") or []]
-                gone = sum(node not in self.nodes for node in passives) if self.nodes else 0
+                gone = sum(node not in self.tree.nodes for node in passives) if self.tree.nodes else 0
+                cut = sum(map(len, self.tree.groups(taken_nodes(build))[1]))
                 author = build.get("author")
                 found.append({"path": path, "name": build["name"], "author": author if isinstance(author, str) else "",
-                              "passives": len(passives), "skills": len(build.get("skills") or []), "gone": gone})
+                              "passives": len(passives), "skills": len(build.get("skills") or []), "gone": gone, "cut": cut})
         return sorted(found, key=lambda item: item["name"].lower())
 
     def save(self, name, data):
@@ -179,11 +218,18 @@ class BuildFiles:
         if path.exists():
             if path.read_bytes() == data:
                 return path
-            self.discard(path)
         temporary = path.with_suffix(".tmp")
         temporary.write_bytes(data)
-        os.replace(temporary, path)  # The game watches the folder and must not see half a file.
+        if path.exists():
+            patiently(self.discard, path)
+        patiently(os.replace, temporary, path)  # The game watches the folder and must not see half a file.
         return path
 
+    def repair(self, path, note):
+        """Joins the path on the current tree; the older file goes to the recycle bin."""
+        build, added, dropped = repaired(parse_build(path.read_bytes()), self.tree, note)
+        self.save(path.stem, json.dumps(build, ensure_ascii=False, indent=1).encode("utf-8"))
+        return added, dropped
+
     def remove(self, path):
-        self.discard(path)
+        patiently(self.discard, path)

@@ -12,7 +12,7 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from build_export import export  # noqa: E402
-from build_files import BuildFiles, NotABuild, current_nodes, entry_id, parse_build, planner_folder, pob_xml, read_source, read_text, safe_name  # noqa: E402
+from build_files import BuildFiles, NotABuild, current_tree, entry_id, parse_build, planner_folder, pob_xml, read_source, read_text, repaired, safe_name, taken_nodes  # noqa: E402
 from build_panel import BuildPanel  # noqa: E402
 from theme import Fonts  # noqa: E402
 
@@ -30,6 +30,11 @@ XML = """<?xml version="1.0" encoding="UTF-8"?>
 <Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gems/SkillGemLightningArrow" level="2" nameSpec="Lightning Arrow" quality="0" skillId="LightningArrowPlayer" variantId="LightningArrow"/>
 </Skill></SkillSet></Skills>
 </PathOfBuilding2>"""
+OLD = """attack13_ attack14 attack16 attack41__ attack42 attack43 attack45 attack_damage1 attack_damage3 attack_speed25
+attack_speed27 attack_speed37 attack_speed46 attack_speed47 attack_speed57 attack_speed58 attack_speed60_
+cold29 cold39__ cold49 cold50 cold51 dexterity10 dexterity11 dexterity39 dexterity40 dexterity5 dexterity6
+elemental16 elemental18 elemental25 elemental26 elemental27 elemental28 elemental32 intelligence10
+shadow_monk_notable1 six704 jewel_slot1960""".split()
 checks = []
 
 
@@ -54,7 +59,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     good = json.dumps(GOOD).encode()
     check("game folder", planner_folder().parts[-3:] == ("My Games", "Path of Exile 2", "BuildPlanner"))
-    nodes = current_nodes()
+    tree = current_tree()
+    nodes = tree.nodes
     check("nodes of the tree are known", len(nodes) > 4000 and {"melee17", "strength89", "AscendancyWarrior1Notable4"} <= nodes)
     check("build file is read, with a byte order mark too", parse_build(good) == GOOD and parse_build(b"\xef\xbb\xbf" + good) == GOOD)
     check("other JSON is refused", not any(map(parse_build, (b"[]", b"{}", b'{"name": 5, "passives": []}', b'{"name": "x"}', b"\xff\x00"))))
@@ -68,11 +74,16 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         temporary, thrown = pathlib.Path(temporary), []
 
+        busy = [1, 1]
+
         def discard(path):
+            if busy:
+                busy.pop()
+                raise OSError("busy")  # As while the game reads the file.
             thrown.append(path.read_bytes())
             path.unlink()
 
-        files = BuildFiles(temporary / "new" / "BuildPlanner", nodes, discard)
+        files = BuildFiles(temporary / "new" / "BuildPlanner", tree, discard)
         check("no folder yet: an empty list", files.list() == [])
         archive = temporary / "guide.zip"
         with zipfile.ZipFile(archive, "w") as packed:
@@ -104,6 +115,23 @@ def main():
         mixed = pob_xml(XML.replace('treeVersion="1_0"', 'treeVersion="0_0"', 1))
         check("tree of an old patch is left out", "Campaign" not in mixed and "Endgame" in mixed)
         check("only old trees: said so", problem(pob_xml, XML.replace("1_0", "0_0")) == "old")
+
+        # A guide drawn on the tree of 0.5: Hail and its two small nodes hung on dexterity39 then, now they hang two nodes further.
+        guide = {"name": "Old", "passives": [
+            {"id": entry_id(entry), "additional_text": "Allocate Dexterity"} if entry_id(entry) in tree.attributes else entry_id(entry)
+            for entry in OLD]}
+        main, cut = tree.groups(taken_nodes(guide))
+        check("nodes cut off are found", sorted(map(len, cut)) == [1, 3] and len(main) == len(OLD) - 4)
+        fixed, added, dropped = repaired({**guide, "passives": [*guide["passives"], "no_such_node"]}, tree, "note")
+        ids = taken_nodes(fixed)
+        check("path is joined, a far jewel socket is left out", (added, dropped) == (2, 2) and not tree.groups(ids)[1]
+              and {"dexterity41", "dexterity42", "cold51"} <= set(ids) and "jewel_slot1960" not in ids)
+        check("added nodes say what to pick", fixed["passives"][-1]["additional_text"] == "Allocate Dexterity\nnote")
+        check("a good path stays as it is", repaired(fixed, tree, "note") == (fixed, 0, 0))
+        check("nodes of weapon sets 1 and 2 do not join each other", len(tree.groups(
+            {node: {"cold49": 1, "cold50": 2}.get(node, 0) for node in ids})[1]) == 1)
+        check("bridge to a node of set 1 is of set 1", set(tree.repair(
+            {node: int(node.startswith("cold")) for node in taken_nodes(guide)})[0].values()) == {1})
 
         root = tk.Tk()
         root.withdraw()

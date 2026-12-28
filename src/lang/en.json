@@ -532,5 +532,9 @@
  "Це посилання. Відкрий його, скопіюй сам код Path of Building і встав ще раз.": "This is a link. Open it, copy the Path of Building code itself and paste again.",
  "Це білд для PoE 1, а планувальник є тільки в PoE 2.": "This build is for PoE 1, and only PoE 2 has the planner.",
  "Тут немає білда. Підходить файл .build, .zip із такими файлами або код Path of Building.": "There is no build here. A .build file, a .zip with such files or a Path of Building code will do.",
- "Цей білд зроблено для дерева зі старого патча. Пошукай свіжий гайд.": "This build is for the tree of an older patch. Look for a newer guide."
+ "Цей білд зроблено для дерева зі старого патча. Пошукай свіжий гайд.": "This build is for the tree of an older patch. Look for a newer guide.",
+ "Додано, щоб з'єднати шлях": "Added to join the path",
+ "Шлях виправлено. Додано нод: {added}, прибрано: {dropped}. Старі файли в кошику.": "The path is fixed. Nodes added: {added}, removed: {dropped}. The old files are in the recycle bin.",
+ "Виправити шлях": "Fix the path",
+ "Нод без зв'язку зі шляхом: {count}. Схоже, гайд намальовано на старому дереві.": "Nodes cut off from the path: {count}. The guide was probably drawn on an older tree."
 }

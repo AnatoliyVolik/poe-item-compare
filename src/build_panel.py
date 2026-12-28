@@ -136,6 +136,19 @@ class BuildPanel(tk.Frame):
             self.tell(t("Не вдалося прибрати файл: {error}", error=error), WARN)
         self.render()
 
+    def repair(self):
+        added = dropped = 0
+        try:
+            for item in self.files.list():
+                if item["cut"] or item["gone"]:
+                    more, less = self.files.repair(item["path"], t("Додано, щоб з'єднати шлях"))
+                    added, dropped = added + more, dropped + less
+        except OSError as error:
+            self.tell(t("Не вдалося записати файл: {error}", error=error), WARN)
+        else:
+            self.tell(t("Шлях виправлено. Додано нод: {added}, прибрано: {dropped}. Старі файли в кошику.", added=added, dropped=dropped), GOLD)
+        self.render()
+
     def calm(self, item, button):
         if self.asked == item["path"]:
             self.asked = None
@@ -147,7 +160,11 @@ class BuildPanel(tk.Frame):
         for child in self.body.winfo_children():
             child.destroy()
         if builds:
-            label(self.body, self.fonts, t("Є в грі"), GOLD, 14, bold=True).pack(anchor="w", pady=(px(4), px(6)))
+            line = tk.Frame(self.body, bg=BG)
+            line.pack(fill="x", padx=(0, px(8)), pady=(px(4), px(6)))
+            label(line, self.fonts, t("Є в грі"), GOLD, 14, bold=True).pack(side="left")
+            if any(item["cut"] or item["gone"] for item in builds):
+                Button(line, self.fonts, t("Виправити шлях"), self.repair, "main").pack(side="right")
         for item in builds:
             row = tk.Frame(self.body, bg=PANEL, padx=px(12), pady=px(8))
             row.pack(fill="x", padx=(0, px(8)), pady=(0, px(6)))
@@ -157,6 +174,9 @@ class BuildPanel(tk.Frame):
             label(row, self.fonts, item["name"], FG, 15, name=True, wrap=560).pack(anchor="w")
             facts = [t("пасивок: {count}", count=item["passives"]), t("навичок: {count}", count=item["skills"]), item["author"]]
             label(row, self.fonts, " · ".join(filter(None, facts)), MUTED, 12, wrap=560).pack(anchor="w")
+            if item["cut"]:
+                label(row, self.fonts, "⚠ " + t("Нод без зв'язку зі шляхом: {count}. Схоже, гайд намальовано на старому дереві.", count=item["cut"]),
+                      WARN, 12, wrap=560).pack(anchor="w")
             if item["gone"]:
                 label(row, self.fonts, "⚠ " + t("Немає в поточному дереві: {count}. Гайд може бути для старого патча.", count=item["gone"]),
                       WARN, 12, wrap=560).pack(anchor="w")
