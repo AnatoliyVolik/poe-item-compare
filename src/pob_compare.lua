@@ -523,3 +523,44 @@ function POB_traits()
 	end
 	return json.encode(result)
 end
+
+-- Every loadout of the loaded build as a file for the game's Build Planner (PoE 2 only), made by PoB's own exporter.
+function POB_tree_files(name)
+	local exporter = LoadModule("Modules/BuildExportPoE2")
+	local current = build()
+	local loadouts = exporter.GetLoadouts(current)
+	if #loadouts == 0 then
+		for index, spec in ipairs(current.treeTab.specList) do
+			loadouts[index] = { name = spec.title or tostring(index), specIndex = index,
+				skillSetId = current.skillsTab.activeSkillSetId, itemSetId = current.itemsTab.activeItemSetId }
+		end
+	end
+	local files = {}
+	for _, loadout in ipairs(loadouts) do
+		local spec = exporter.ResolveSelection(current, loadout)
+		if spec then
+			local title = #loadouts > 1 and (name .. " - " .. loadout.name) or name
+			local content = exporter.BuildTable(current, { name = title }, loadout)
+			-- Older exporters leave out which attribute to pick on a travel node.
+			local picks = {}
+			for nodeId, override in pairs(spec.hashOverrides or {}) do
+				local node = spec.allocNodes[nodeId]
+				if node and node.stringId and override.isAttribute and override.dn then
+					picks[node.stringId] = "Allocate " .. override.dn
+				end
+			end
+			for _, passive in ipairs(content.passives) do
+				passive.additional_text = passive.additional_text or picks[passive.id]
+			end
+			table.sort(content.passives, function(a, b) return a.id < b.id end)
+			local taken = false
+			for _, node in pairs(spec.allocNodes) do
+				taken = taken or (node.type ~= "ClassStart" and node.type ~= "AscendClassStart")
+			end
+			if taken then
+				files[#files + 1] = { title, json.encode(content, { indent = true }) }
+			end
+		end
+	end
+	return json.encode(files)
+end

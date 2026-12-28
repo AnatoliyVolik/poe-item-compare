@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from build_panel import BuildPanel
 from card_view import CardView
 from games import GAMES, slot_label
 from farm import FarmLog
@@ -22,7 +23,7 @@ from theme import (BG, FG, GOLD, LINE, MUTED, PANEL, WARN, Button, Choice, Fonts
 
 WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
-        ("farm", "Фарм"), ("strategies", "Стратегії"), ("notes", "Нотатки"), ("settings", "Налаштування"))
+        ("farm", "Фарм"), ("strategies", "Стратегії"), ("builds", "Білди"), ("notes", "Нотатки"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
              ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
@@ -134,7 +135,7 @@ class SettingsPanel(tk.Frame):
 
 class MainWindow:
     def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None,
-                 strategies_path=None, close=None, tell=None):
+                 strategies_path=None, close=None, tell=None, build_files=None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -156,6 +157,8 @@ class MainWindow:
         bar.pack(fill="x")
         self.tabs = {}
         for key, text in TABS:
+            if key == "builds" and game != "poe2":
+                continue  # Only PoE 2 has a Build Planner.
             holder = tk.Frame(bar, bg=PANEL)
             holder.pack(side="left")
             tab = tk.Label(holder, text=t(text), bg=PANEL, font=self.fonts.get(14), padx=px(12), pady=px(9),
@@ -194,6 +197,9 @@ class MainWindow:
         self.pages = {"gear": self.gear, "upgrades": self.upgrades, "prices": self.prices, "trade": self.trade, "maps": self.maps, "farm": self.farm,
                       "strategies": self.strategies, "notes": self.notes,
                       "settings": self.options}
+        self.builds = BuildPanel(holder, self.fonts, build_files) if game == "poe2" else None
+        if self.builds:
+            self.pages["builds"] = self.builds
         self.show_hints()
         self.select("gear")
         self.placed = False
@@ -222,6 +228,7 @@ class MainWindow:
             area.wheel(event)
 
     def select(self, name):
+        name = name if name in self.pages else "gear"
         self.current = name
         for key, (tab, line) in self.tabs.items():
             tab.configure(fg=FG if key == name else MUTED)
@@ -229,7 +236,7 @@ class MainWindow:
         for page in self.pages.values():
             page.pack_forget()
         self.pages[name].pack(fill="both", expand=True)
-        if name in ("upgrades", "maps", "strategies"):
+        if name in ("upgrades", "maps", "strategies", "builds"):
             self.pages[name].opened_tab()
 
     def set_book(self, book):

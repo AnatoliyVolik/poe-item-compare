@@ -38,6 +38,11 @@ After you change gear or passives, import again and save. The game must be in En
 | F5 | Which mods are worth crafting on an item |
 | F4 | Add loot to the farming profit counter |
 
+**Follow a guide on the game's own passive tree (PoE 2)**
+
+On the **Builds** tab add a Build File from Mobalytics or Maxroll, or paste a Path of Building code. In the game open the passive tree,
+press **Build Planner** at the top left and choose the build: the game lights up the nodes to take.
+
 You can change the keys and the language in **Settings**. The result is an estimate: it is only as good as the build you saved.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
@@ -76,6 +81,11 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 | F5 | Какие свойства стоит скрафтить на вещи |
 | F4 | Добавить добычу в счётчик прибыли от фарма |
 
+**Гайд прямо в дереве пассивок игры (PoE 2)**
+
+На вкладке **Билды** добавь Build File с Mobalytics или Maxroll либо вставь код Path of Building. В игре открой дерево пассивок,
+нажми **Build Planner** вверху слева и выбери билд: игра подсветит узлы, которые надо брать.
+
 Клавиши и язык можно поменять в **Настройках**. Результат приблизительный: он точен настолько, насколько точен сохранённый билд.
 
 Программа никак не связана с Grinding Gear Games и не одобрена ею.
@@ -102,6 +112,8 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
   і додає його у фарм. Мапи й час на них рахуються за журналом гри `Client.txt`.
 - **F3**: показати або сховати свою нотатку поверх гри.
 - Вкладка «Апгрейди» знаходить слоти, які варто покращити першими, і відкриває готовий пошук на торговому сайті.
+- Вкладка «Білди» (PoE 2) додає гайд у саму гру: приймає Build File з Mobalytics чи Maxroll або код Path of Building
+  і кладе його в папку вбудованого Build Planner, а гра підсвічує потрібні ноди в дереві пасивок.
 - Вкладка «Ціни» показує всі ціни за категоріями та їх зміну за 7 днів.
 - Інтерфейс українською, англійською або російською. У налаштуваннях можна змінити клавіші, розмір картки,
   час показу і те, що важливіше: шкода чи виживання.

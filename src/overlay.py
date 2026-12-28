@@ -29,7 +29,7 @@ from i18n import set_language, t  # noqa: E402
 from main_window import KEY_HINTS, TABS, MainWindow  # noqa: E402
 from notes import Notes, NoteWindow  # noqa: E402
 from translate import looks_russian, translator_for  # noqa: E402
-from games import GAMES, ROOT, game_for_window, slot_label, weapon_set  # noqa: E402
+from games import GAMES, ROOT, game_for_window, newest_build, slot_label, weapon_set  # noqa: E402
 from price_panel import PriceMarks, has_best, source_note  # noqa: E402
 from prices import PriceStore  # noqa: E402
 from maps import MapRules, judge_map, map_card, parse_map  # noqa: E402
@@ -302,12 +302,6 @@ def build_extended_card(result, build_time, now=None):
         "unsupported_more": max(0, len(result.get("unsupported", [])) - 4),
         "note": base["note"].replace(t("Це після активації: дивись детальну картку. "), ""), "tone": headline["verdict"],
     }
-
-
-def newest_build(game="poe1"):
-    builds = GAMES[game].pob_dir / "Builds"
-    files = sorted(builds.rglob("*.xml"), key=lambda path: path.stat().st_mtime)
-    return files[-1] if files else None
 
 
 class Engine:

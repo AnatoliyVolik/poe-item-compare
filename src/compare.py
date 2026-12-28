@@ -12,7 +12,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from games import GAMES  # noqa: E402
 from i18n import t  # noqa: E402
-from pob_host import ROOT, LUA_GLOBALSINDEX, PobHost  # noqa: E402
+from pob_host import ROOT, LUA_GLOBALSINDEX, PobHost, lua_quote  # noqa: E402
 
 PROFILES = {"balanced": (0.5, 0.5), "dps": (0.8, 0.2), "defence": (0.2, 0.8)}
 RESISTS = {"FireResist": "Вогонь", "ColdResist": "Холод", "LightningResist": "Блискавка"}
@@ -104,6 +104,10 @@ class Comparator:
     def load_xml(self, xml):
         self._set_input(xml)
         self.host.eval("return POB_load_xml()")
+
+    def tree_files(self, name):
+        """[title, text] of a Build Planner file for every loadout of the loaded build."""
+        return json.loads(self.host.eval(f"return POB_tree_files({lua_quote(name)})"))
 
     def new_build(self):
         self.host.eval("return POB_new_build()")

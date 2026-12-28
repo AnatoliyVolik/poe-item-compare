@@ -23,6 +23,12 @@ GAMES = {
 }
 
 
+def newest_build(game="poe1"):
+    builds = GAMES[game].pob_dir / "Builds"
+    files = sorted(builds.rglob("*.xml"), key=lambda path: path.stat().st_mtime)
+    return files[-1] if files else None
+
+
 def game_for_window(exe_name, title):
     """Which game a foreground window belongs to, or None. Both games use PathOfExile*.exe."""
     if not exe_name.lower().startswith("pathofexile"):
