@@ -162,6 +162,19 @@ def repaired(build, tree, note):
     return {**build, "passives": kept}, len(added), len(dropped)
 
 
+def family(name):
+    """The guide a stage belongs to: "Guide - 15-26" and "Guide - endgame" are stages of "Guide"."""
+    return name.rsplit(" - ", 1)[0]
+
+
+def with_ascendancy(build, ascendancy, order, starts, note):
+    """The build with the whole ascendancy of its guide; `note` tells which point a node is."""
+    have = taken_nodes(build)
+    nodes = [{"id": node, "weapon_set": 0} for node in sorted(starts) if node not in have]
+    nodes += [{"id": node, "weapon_set": 0, "additional_text": note(number)} for number, node in enumerate(order, start=1)]
+    return {**build, "ascendancy": ascendancy, "passives": [*(build.get("passives") or []), *nodes]}
+
+
 class _FileOperation(C.Structure):
     _fields_ = [("hwnd", W.HWND), ("func", W.UINT), ("source", W.LPCWSTR), ("target", W.LPCWSTR), ("flags", W.WORD),
                 ("aborted", W.BOOL), ("mappings", C.c_void_p), ("title", W.LPCWSTR)]
@@ -207,9 +220,39 @@ class BuildFiles:
                 gone = sum(node not in self.tree.nodes for node in passives) if self.tree.nodes else 0
                 cut = sum(map(len, self.tree.groups(taken_nodes(build))[1]))
                 author = build.get("author")
-                found.append({"path": path, "name": build["name"], "author": author if isinstance(author, str) else "",
+                ascendancy = build.get("ascendancy")
+                found.append({"ascendancy": ascendancy if isinstance(ascendancy, str) else "",
+                              "climb": {node for node in passives if isinstance(node, str)} & self.tree.ascendancy, "path": path, "name": build["name"], "author": author if isinstance(author, str) else "",
                               "passives": len(passives), "skills": len(build.get("skills") or []), "gone": gone, "cut": cut})
         return sorted(found, key=lambda item: item["name"].lower())
+
+    def ascents(self, builds):
+        """What every guide takes in its ascendancy: its id, the nodes in order and the stages where the author left it out."""
+        guides = {}
+        for item in builds:
+            guides.setdefault(family(item["name"]), []).append(item)
+        found = []
+        for name, stages in guides.items():
+            ids = {item["ascendancy"] for item in stages if item["climb"]}
+            if len(ids) == 1 and ids <= set(self.tree.ascendancies):  # Two different ones: nobody can tell which is meant.
+                order = self.tree.ascent([item["climb"] for item in stages])
+                full = max((item["climb"] for item in stages), key=len)
+                if not set(order) <= full:  # The guide changes its mind on the way: the fullest stage counts.
+                    order = self.tree.ascent([item["climb"] & full for item in stages])
+                bare = [item for item in stages if not item["climb"] and item["ascendancy"] in {"", *ids}]
+                found.append({"guide": name, "id": ids.pop(), "order": order, "missing": bare if order else []})
+        return found
+
+    def add_ascents(self, note):
+        """Writes the ascendancy into the stages that lack it; the older files go to the recycle bin."""
+        changed = 0
+        for ascent in self.ascents(self.list()):
+            starts = {node for node in self.tree.ascendancy_starts if any(node in self.tree.links[other] for other in ascent["order"])}
+            for item in ascent["missing"]:
+                build = with_ascendancy(parse_build(item["path"].read_bytes()), ascent["id"], ascent["order"], starts, note)
+                self.save(item["path"].stem, json.dumps(build, ensure_ascii=False, indent=1).encode("utf-8"))
+                changed += 1
+        return changed
 
     def save(self, name, data):
         """Writes one file; an older one with the same name goes to the recycle bin."""

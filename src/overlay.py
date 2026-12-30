@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 import bag  # noqa: E402
+from atlas_guide import AtlasGuide, AtlasMarks  # noqa: E402
 from game_log import AreaLog, GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from farm import FarmLog  # noqa: E402
@@ -736,6 +737,9 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                     if message.wParam == 8:
                         events.put(("notes", foreground_area()))
                         continue
+                    if message.wParam == 10:
+                        events.put(("atlas", (foreground_area(), x, y)))
+                        continue
                     if message.wParam == 9:
                         events.put(("hide", None))
                         time.sleep(0.08)
@@ -940,9 +944,12 @@ def main():
     map_rules = MapRules(game.user_dir / "maps.json")
     notes, farm = Notes(game.user_dir / "notes.json"), FarmLog(game.user_dir / "farm.json")
     note = NoteWindow(overlay.root, overlay.click_through, screen_scale(overlay.root))
+    guide = AtlasGuide(game.user_dir / "atlas_guide.json", args.game)
+    marks = AtlasMarks(overlay.root, guide, overlay.click_through, screen_scale(overlay.root))
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
                         settings_changed, args.game, map_rules, notes, farm, lambda: note.refresh(notes),
-                        close=close, tell=tell_launcher if args.parent_pid else None)
+                        close=close, tell=tell_launcher if args.parent_pid else None, atlas_guide=guide)
+    window.strategies.guide_changed = marks.off
     panel = window.gear
     store = PriceStore(args.game, game.user_dir)
     window.prices.set_book(store.book, store.error)
@@ -983,10 +990,19 @@ def main():
                 elif kind == "hide":
                     overlay.hide()
                     note.suspend()
+                    marks.suspend()
                 elif kind == "active":
                     note.refresh(notes, value)
+                    marks.resume(value)
                 elif kind == "notes":
                     note.toggle(notes, value)
+                elif kind == "atlas":
+                    area, x, y = value
+                    marks.key = settings.keys["atlas"]
+                    if not marks.press(area, x, y):
+                        text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі».")
+                                if guide.atlas else t("Дерево атласу є тільки для PoE 2."))
+                        overlay.show(message_card(t("Нічого підсвічувати"), text), x, y)
                 elif kind == "farm":
                     entry, x, y = value
                     text = window.farm.add(entry)
@@ -999,6 +1015,7 @@ def main():
                     window.present("farm", True)
                 elif kind == "area":
                     window.farm.entered(*value)
+                    marks.off()
                 elif kind == "ready":
                     window.notify("build", "")
                     print(f"BUILD {value}", flush=True)
@@ -1032,6 +1049,7 @@ def main():
                 elif kind == "prices":
                     card, entries, area, x, y = value
                     note.refresh(notes)
+                    marks.resume()
                     overlay.show_prices(card, entries, area, x, y, store.book.price_label if store.book else str)
                 elif kind == "prices_loaded":
                     window.prices.set_book(store.book, store.error)

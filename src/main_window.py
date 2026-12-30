@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from atlas_guide import AtlasGuide
 from build_panel import BuildPanel
 from card_view import CardView
 from games import GAMES, slot_label
@@ -25,7 +26,7 @@ WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
         ("farm", "Фарм"), ("strategies", "Стратегії"), ("builds", "Білди"), ("notes", "Нотатки"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
-             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"))
+             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"), ("atlas", "атлас"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
              ("details", "Показати детально", "Усі показники, що зміняться"),
              ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
@@ -34,6 +35,7 @@ KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірш�
              ("craft", "Що скрафтити", "Які властивості дадуть цій речі найбільше"),
              ("farm", "Додати у фарм", "Рахує здобич і прибуток за годину"),
              ("bag", "Порахувати сумку", "Знімок відкритого інвентарю: що знайдено і скільки коштує"),
+             ("atlas", "Підсвітити атлас", "Обводить вузли стратегії на дереві атласу; ще раз: сховати"),
              ("notes", "Показати нотатку", "Твій текст поверх гри; ще раз: сховати"))
 
 
@@ -135,7 +137,7 @@ class SettingsPanel(tk.Frame):
 
 class MainWindow:
     def __init__(self, root, title, settings, send, open_pob=None, changed=lambda: None, game="poe1", map_rules=None, notes=None, farm=None, note_changed=lambda: None,
-                 strategies_path=None, close=None, tell=None, build_files=None):
+                 strategies_path=None, close=None, tell=None, build_files=None, atlas_guide=None):
         self.settings, self.changed = settings, changed
         self.fonts = Fonts(root, screen_scale(root))
         px = self.fonts.px
@@ -190,7 +192,8 @@ class MainWindow:
         def titles_changed():
             self.farm.set_strategies([item["title"] for item in store.items])
 
-        self.strategies = StrategyPanel(holder, self.fonts, store, farm, self.farm_strategy, titles_changed)
+        self.strategies = StrategyPanel(holder, self.fonts, store, farm, self.farm_strategy, titles_changed,
+                                        guide=atlas_guide or AtlasGuide(GAMES[game].user_dir / "atlas_guide.json", game))
         titles_changed()
         self.notes = NotesPanel(holder, self.fonts, notes or Notes(GAMES[game].user_dir / "notes.json"), note_changed)
         self.options = SettingsPanel(holder, self.fonts, settings, self.settings_changed, game, tell)
@@ -217,9 +220,10 @@ class MainWindow:
         self.maps.set_key(self.settings.keys["compare"])
         self.farm.set_key(self.settings.keys["farm"], self.settings.keys["bag"])
         self.notes.set_key(self.settings.keys["notes"])
+        self.strategies.set_key(self.settings.keys["atlas"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
-            label(self.hints, self.fonts, t(text), FG, 12).pack(side="left", padx=(px(5), px(16)))
+            label(self.hints, self.fonts, t(text), FG, 12).pack(side="left", padx=(px(5), px(10)))
 
     def wheel(self, event):
         # Lists of open drop-downs send their wheel events here too, with a path instead of a widget.

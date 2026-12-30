@@ -22,6 +22,10 @@ PROBLEMS = {"empty": "У буфері обміну нічого немає. Сп
             "unknown": "Тут немає білда. Підходить файл .build, .zip із такими файлами або код Path of Building."}
 
 
+def point_note(number):
+    return t("Сходження: очко {number}", number=number)
+
+
 class BuildPanel(tk.Frame):
     def __init__(self, parent, fonts, files=None, convert=export):
         super().__init__(parent, bg=BG)
@@ -108,6 +112,7 @@ class BuildPanel(tk.Frame):
         try:
             for name, data in found:
                 self.files.save(name, data)
+            self.files.add_ascents(point_note)
         except OSError as error:
             self.tell(t("Не вдалося записати файл: {error}", error=error), WARN)
         else:
@@ -149,6 +154,39 @@ class BuildPanel(tk.Frame):
             self.tell(t("Шлях виправлено. Додано нод: {added}, прибрано: {dropped}. Старі файли в кошику.", added=added, dropped=dropped), GOLD)
         self.render()
 
+    def fill_ascents(self):
+        try:
+            count = self.files.add_ascents(point_note)
+        except OSError as error:
+            self.tell(t("Не вдалося записати файл: {error}", error=error), WARN)
+        else:
+            self.tell(t("Сходження додано в білдів: {count}. Старі файли в кошику.", count=count), GOLD)
+        self.render()
+
+    def show_ascent(self, ascent):
+        """The whole ascendancy of one guide; every trial gives two points."""
+        px, tree = self.fonts.px, self.files.tree
+        box = tk.Frame(self.body, bg=PANEL, padx=px(12), pady=px(10))
+        box.pack(fill="x", padx=(0, px(8)), pady=(0, px(10)))
+        if ascent["missing"]:
+            Button(box, self.fonts, t("Додати в усі етапи"), self.fill_ascents, "main").pack(side="right", anchor="n")
+        label(box, self.fonts, t("Сходження: {name}", name=tree.ascendancies[ascent["id"]]), GOLD, 17, name=True, wrap=540).pack(anchor="w")
+        label(box, self.fonts, ascent["guide"], MUTED, 12, wrap=540).pack(anchor="w")
+        for number, node in enumerate(ascent["order"], start=1):
+            name, notable, text = tree.about[node]
+            line = tk.Frame(box, bg=PANEL)
+            line.pack(anchor="w", pady=(px(8 if number % 2 else 2), 0))
+            label(line, self.fonts, str(number), GOLD, 14, bold=True, width=2).pack(side="left", anchor="n")
+            words = tk.Frame(line, bg=PANEL)
+            words.pack(side="left", padx=(px(6), 0))
+            label(words, self.fonts, name, FG if notable else MUTED, 14 if notable else 12, bold=notable, wrap=540).pack(anchor="w")
+            if text:
+                label(words, self.fonts, text, MUTED, 12, wrap=540).pack(anchor="w")
+        if ascent["missing"]:
+            names = ", ".join(item["name"].removeprefix(f"{ascent['guide']} - ") for item in ascent["missing"])
+            label(box, self.fonts, "⚠ " + t("Автор не вписав сходження в етапи: {names}. Там гра його не підсвітить.", names=names),
+                  WARN, 12, wrap=540).pack(anchor="w", pady=(px(8), 0))
+
     def calm(self, item, button):
         if self.asked == item["path"]:
             self.asked = None
@@ -159,6 +197,8 @@ class BuildPanel(tk.Frame):
         px, builds = self.fonts.px, self.files.list()
         for child in self.body.winfo_children():
             child.destroy()
+        for ascent in self.files.ascents(builds):
+            self.show_ascent(ascent)
         if builds:
             line = tk.Frame(self.body, bg=BG)
             line.pack(fill="x", padx=(0, px(8)), pady=(px(4), px(6)))

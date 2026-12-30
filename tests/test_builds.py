@@ -133,6 +133,27 @@ def main():
         check("bridge to a node of set 1 is of set 1", set(tree.repair(
             {node: int(node.startswith("cold")) for node in taken_nodes(guide)})[0].values()) == {1})
 
+        # The author wrote the ascendancy into one stage only.
+        climb = ["AscendancyMonk1Start", "AscendancyMonk1Small8", "AscendancyMonk1Notable6"]
+        more = [*climb, "AscendancyMonk1Small3", "AscendancyMonk1Notable8"]
+        stages = BuildFiles(temporary / "stages", tree, discard)
+        for name, passives, chosen in (("Way - 1", ["melee17"], None), ("Way - 2", ["melee17", *climb], "Monk1"),
+                                       ("Way - 3", ["melee17", *more], "Monk1"), ("Alone", ["melee17"], None)):
+            build = {"name": name, "passives": passives, **({"ascendancy": chosen} if chosen else {})}
+            stages.save(name, json.dumps(build).encode())
+        found = stages.ascents(stages.list())
+        order = ["AscendancyMonk1Small8", "AscendancyMonk1Notable6", "AscendancyMonk1Small3", "AscendancyMonk1Notable8"]
+        check("ascendancy of a guide: order and stages without it", [(a["guide"], a["id"], a["order"], [i["name"] for i in a["missing"]]) for a in found]
+              == [("Way", "Monk1", order, ["Way - 1"])])
+        check("ascendancy nodes are described", tree.ascendancies["Monk1"] == "Martial Artist" and tree.about[order[1]][:2] == ("Way of the Mountain", True)
+              and "Mountain's Teachings" in tree.about[order[1]][2])
+        check("ascendancy is added once", (stages.add_ascents(str), stages.add_ascents(str)) == (1, 0))
+        first = parse_build((stages.folder / "Way - 1.build").read_bytes())
+        check("added nodes carry their point", first["ascendancy"] == "Monk1" and set(taken_nodes(first)) == {"melee17", *more}
+              and next(e for e in first["passives"] if entry_id(e) == order[2])["additional_text"] == "3")
+        stages.save("Way - 4", json.dumps({"name": "Way - 4", "passives": ["AscendancyMonk3Start", "AscendancyMonk3Small1"], "ascendancy": "Monk3"}).encode())
+        check("two different ascendancies: no guessing", stages.ascents(stages.list()) == [])
+
         root = tk.Tk()
         root.withdraw()
         sent = []

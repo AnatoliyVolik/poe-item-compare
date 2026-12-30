@@ -18,10 +18,11 @@ PROBLEMS = {"another game": "Ця стратегія для іншої гри. �
 
 
 class StrategyPanel(tk.Frame):
-    def __init__(self, parent, fonts, store, log, farm_it, changed=lambda: None, open_url=webbrowser.open):
+    def __init__(self, parent, fonts, store, log, farm_it, changed=lambda: None, open_url=webbrowser.open, guide=None):
         super().__init__(parent, bg=BG)
         self.fonts, self.store, self.log, self.farm_it, self.changed = fonts, store, log, farm_it, changed
         self.atlas, self.page, self.branch = load(store.game), None, {}
+        self.guide, self.key, self.guide_changed = guide, "F11", lambda: None
         self.open_url, self.book, self.opened, self.asked, self.form = open_url, None, set(), None, None
         px = fonts.px
         self.head = head = tk.Frame(self, bg=BG, padx=px(20), pady=px(14))
@@ -37,6 +38,11 @@ class StrategyPanel(tk.Frame):
         self.area.pack(fill="both", expand=True, padx=(px(20), px(6)))
         self.body = self.area.body
         self.render()
+
+    def set_key(self, key):
+        if key != self.key:
+            self.key = key
+            self.render()
 
     def say(self, text="", color=MUTED):
         self.note.configure(fg=color, text=text or t("Запиши, як ти фармиш, і поділися кодом. Прибуток береться з вкладки «Фарм»."))
@@ -121,6 +127,8 @@ class StrategyPanel(tk.Frame):
             label(line, fonts, " · ".join(spent), MUTED, 12, wrap=560).pack(side="left", padx=px(10))
             show = lambda: self.open_tree(taken, item["title"], text=item["nodes"])  # noqa: E731
             self.picture(box, taken, 260, show).pack(fill="x")
+            if self.guide:
+                self.show_guide(box, item, taken)
         for name, title in self.texts(item):
             bonuses, text = self.atlas.bonuses(taken, item[name]) if taken and name == "nodes" else ({}, item[name])
             if bonuses or text:
@@ -145,6 +153,34 @@ class StrategyPanel(tk.Frame):
                "quiet").pack(side="right")
         Button(foot, fonts, t("Змінити") if item["own"] else t("Зробити свою копію"),
                lambda: self.start_form(item), "quiet").pack(side="right")
+
+    def show_guide(self, box, item, taken):
+        """Which branch is lit up over the game; pressing the lit one switches it off."""
+        fonts, px, guide = self.fonts, self.fonts.px, self.guide
+        lit = guide.branch if (guide.title, guide.tree) == (item["title"], taken) else None
+
+        def choose(branch):
+            guide.choose(item["title"], taken, "" if branch == lit else branch, item["nodes"])
+            self.guide_changed()
+            self.render()
+
+        def forget():
+            guide.forget_zoom()
+            self.guide_changed()
+            self.render()
+
+        line = tk.Frame(box, bg=box["bg"])
+        line.pack(fill="x", pady=(px(8), 0))
+        label(line, fonts, t("Підсвітити в грі"), GOLD, 13, bold=True).pack(side="left", padx=(0, px(10)))
+        for branch, count in self.atlas.points(taken).items():
+            if count:
+                Button(line, fonts, t(BRANCHES[branch]), lambda branch=branch: choose(branch),
+                       "main" if branch == lit else "plain", padx=px(9)).pack(side="left", padx=(0, px(6)))
+        if lit:
+            if guide.zoom:
+                Button(line, fonts, t("Кільця не збігаються"), forget, "quiet").pack(side="right")
+            label(box, fonts, t("Відкрий дерево атласу в грі й натисни {key}. Якщо посунеш дерево, натисни {key} двічі й покажи початок гілки знову.",
+                                key=self.key), MUTED, 12, wrap=740).pack(anchor="w", pady=(px(4), 0))
 
     def show_bonuses(self, box, item, bonuses):
         """Branches in one line; the bonuses of one of them below, at first of the strategy's own mechanic."""
