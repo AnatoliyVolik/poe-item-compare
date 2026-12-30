@@ -26,7 +26,7 @@ WIDTH, HEIGHT = 860, 800
 TABS = (("gear", "Спорядження"), ("upgrades", "Апгрейди"), ("trade", "Оцінка"), ("prices", "Ціни"), ("maps", "Мапи"),
         ("farm", "Фарм"), ("strategies", "Стратегії"), ("builds", "Білди"), ("notes", "Нотатки"), ("settings", "Налаштування"))
 KEY_HINTS = (("compare", "порівняти"), ("details", "детально"), ("equip", "вдягнути"), ("prices", "ціни"),
-             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"), ("atlas", "атлас"))
+             ("trade", "оцінити річ"), ("craft", "крафт"), ("farm", "у фарм"), ("notes", "нотатка"), ("bag", "сумка"), ("atlas", "підсвітити"))
 KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірше; на мапі: чим вона небезпечна"),
              ("details", "Показати детально", "Усі показники, що зміняться"),
              ("equip", "Вдягнути", "Додає річ у «Спорядження»"),
@@ -35,7 +35,7 @@ KEY_TEXTS = (("compare", "Порівняти річ", "Краще чи гірш�
              ("craft", "Що скрафтити", "Які властивості дадуть цій речі найбільше"),
              ("farm", "Додати у фарм", "Рахує здобич і прибуток за годину"),
              ("bag", "Порахувати сумку", "Знімок відкритого інвентарю: що знайдено і скільки коштує"),
-             ("atlas", "Підсвітити атлас", "Обводить вузли стратегії на дереві атласу; ще раз: сховати"),
+             ("atlas", "Підсвітити вибір", "Вузли стратегії на дереві атласу або варіант гайда у вікні «Select One»"),
              ("notes", "Показати нотатку", "Твій текст поверх гри; ще раз: сховати"))
 
 
@@ -221,6 +221,8 @@ class MainWindow:
         self.farm.set_key(self.settings.keys["farm"], self.settings.keys["bag"])
         self.notes.set_key(self.settings.keys["notes"])
         self.strategies.set_key(self.settings.keys["atlas"])
+        if self.builds:
+            self.builds.set_key(self.settings.keys["atlas"])
         for action, text in KEY_HINTS:
             label(self.hints, self.fonts, self.settings.keys[action], GOLD, 12, bold=True).pack(side="left")
             label(self.hints, self.fonts, t(text), FG, 12).pack(side="left", padx=(px(5), px(10)))

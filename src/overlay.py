@@ -21,6 +21,7 @@ from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 import bag  # noqa: E402
 from atlas_guide import AtlasGuide, AtlasMarks  # noqa: E402
+from choice_guide import ChoiceGuide, ChoiceMark  # noqa: E402
 from game_log import AreaLog, GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from farm import FarmLog  # noqa: E402
@@ -637,8 +638,9 @@ def unregister_keys(hotkeys):
 
 
 def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None,
-           map_rules=None):
+           map_rules=None, atlas_busy=lambda: False):
     reader = ScreenReader()
+    choices = ChoiceGuide() if game == "poe2" else None
     message = W.MSG()
     user32.PeekMessageW(C.byref(message), None, 0, 0, 0)
     registered = False
@@ -738,7 +740,15 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         events.put(("notes", foreground_area()))
                         continue
                     if message.wParam == 10:
-                        events.put(("atlas", (foreground_area(), x, y)))
+                        area, found = foreground_area(), None
+                        if choices and not atlas_busy():
+                            events.put(("hide", None))
+                            time.sleep(0.08)
+                            try:
+                                found = choices.look(lambda: reader.read(*area))
+                            except (OSError, ValueError, KeyError) as error:
+                                print(f"choice not read: {error}", flush=True)
+                        events.put(("choice", (area, *found, x, y)) if found else ("atlas", (area, x, y)))
                         continue
                     if message.wParam == 9:
                         events.put(("hide", None))
@@ -946,6 +956,7 @@ def main():
     note = NoteWindow(overlay.root, overlay.click_through, screen_scale(overlay.root))
     guide = AtlasGuide(game.user_dir / "atlas_guide.json", args.game)
     marks = AtlasMarks(overlay.root, guide, overlay.click_through, screen_scale(overlay.root))
+    choice = ChoiceMark(overlay.root, overlay.click_through, screen_scale(overlay.root))
     window = MainWindow(overlay.root, f"PoE Item Compare · {game.name}", settings, commands.put, open_pob,
                         settings_changed, args.game, map_rules, notes, farm, lambda: note.refresh(notes),
                         close=close, tell=tell_launcher if args.parent_pid else None, atlas_guide=guide)
@@ -970,7 +981,7 @@ def main():
 
     threading.Thread(target=keep_prices, daemon=True).start()
     thread = threading.Thread(target=worker, args=(events, commands, stop, settings.codes(), settings.profile, not args.no_log,
-                                    args.game, bool(args.parent_pid), store, map_rules),
+                                    args.game, bool(args.parent_pid), store, map_rules, lambda: marks.step != "off"),
                               daemon=True)
     thread.start()
     if args.parent_pid:
@@ -991,16 +1002,27 @@ def main():
                     overlay.hide()
                     note.suspend()
                     marks.suspend()
+                    choice.hide()
                 elif kind == "active":
                     note.refresh(notes, value)
                     marks.resume(value)
                 elif kind == "notes":
                     note.toggle(notes, value)
+                elif kind == "choice":
+                    area, name, boxes, chosen, x, y = value
+                    note.refresh(notes)
+                    if boxes:
+                        choice.show(area, boxes)
+                    elif chosen:
+                        overlay.show(message_card(name, t("Рядок зі своїм варіантом не прочитано. Прибери з нього курсор і натисни ще раз.")), x, y)
+                    else:
+                        overlay.show(message_card(name, t("Спершу вибери варіант у вкладці «Білди», і програма обведе його тут.")), x, y)
                 elif kind == "atlas":
                     area, x, y = value
+                    note.refresh(notes)
                     marks.key = settings.keys["atlas"]
                     if not marks.press(area, x, y):
-                        text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі».")
+                        text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі». Варіанти «Select One» вибирай у вкладці «Білди».")
                                 if guide.atlas else t("Дерево атласу є тільки для PoE 2."))
                         overlay.show(message_card(t("Нічого підсвічувати"), text), x, y)
                 elif kind == "farm":

@@ -19,6 +19,7 @@ from collections import Counter
 from compare import decode_build_code
 from games import GAMES
 from passive_tree import PassiveTree
+from storage import read_json, write_json
 
 MAX_BYTES = 20_000_000
 DOCUMENTS = 5
@@ -167,6 +168,39 @@ def family(name):
     return name.rsplit(" - ", 1)[0]
 
 
+PICK = re.compile(r"<gold>\{(\d+) · [^}]*\}")
+
+
+def without_ascendancy(build, tree):
+    kept = [entry for entry in build.get("passives") or [] if entry_id(entry) not in tree.ascendancy]
+    return {**{key: value for key, value in build.items() if key != "ascendancy"}, "passives": kept}
+
+
+def picks_of(build, tree):
+    """{node: number of the option} for the nodes that let the player pick one."""
+    found = {}
+    for entry in build.get("passives") or []:
+        options = tree.options.get(entry_id(entry)) if isinstance(entry, dict) and isinstance(entry_id(entry), str) else None
+        pick = PICK.search(str(entry.get("additional_text"))) if options else None
+        if pick and 1 <= int(pick[1]) <= len(options):
+            found[entry_id(entry)] = int(pick[1])
+    return found
+
+
+def with_picks(build, picks, tree):
+    """The build whose nodes say, when pointed at in the game, which option to take."""
+    passives = []
+    for entry in build.get("passives") or []:
+        node = entry_id(entry)
+        if isinstance(node, str) and node in picks and node in tree.options:
+            entry = entry if isinstance(entry, dict) else {"id": node}
+            lines = [line for line in str(entry.get("additional_text") or "").split("\n") if line and not PICK.fullmatch(line)]
+            text = f"<gold>{{{picks[node]} · {tree.options[node][picks[node] - 1]}}}"
+            entry = {**entry, "additional_text": "\n".join([text, *lines])}
+        passives.append(entry)
+    return {**build, "passives": passives}
+
+
 def with_ascendancy(build, ascendancy, order, starts, note):
     """The build with the whole ascendancy of its guide; `note` tells which point a node is."""
     have = taken_nodes(build)
@@ -197,8 +231,11 @@ def patiently(action, *args):
 
 
 class BuildFiles:
-    def __init__(self, folder=None, tree=None, discard=to_recycle_bin):
+    """The build files of the game, and what the player chose for each guide: ascendancy, its order and options."""
+
+    def __init__(self, folder=None, tree=None, discard=to_recycle_bin, memory=None):
         self.folder = pathlib.Path(folder or planner_folder())
+        self.memory = pathlib.Path(memory) if memory else (self.folder.parent if folder else GAMES["poe2"].user_dir) / "ascents.json"
         self._tree, self.discard = tree, discard
 
     @property
@@ -221,10 +258,115 @@ class BuildFiles:
                 cut = sum(map(len, self.tree.groups(taken_nodes(build))[1]))
                 author = build.get("author")
                 ascendancy = build.get("ascendancy")
-                found.append({"ascendancy": ascendancy if isinstance(ascendancy, str) else "",
-                              "climb": {node for node in passives if isinstance(node, str)} & self.tree.ascendancy, "path": path, "name": build["name"], "author": author if isinstance(author, str) else "",
+                found.append({"ascendancy": ascendancy if isinstance(ascendancy, str) else "", "classes": self.classes_of(build),
+                              "climb": [node for node in passives if isinstance(node, str) and node in self.tree.ascendancy],
+                              "picks": picks_of(build, self.tree), "path": path, "name": build["name"], "author": author if isinstance(author, str) else "",
                               "passives": len(passives), "skills": len(build.get("skills") or []), "gone": gone, "cut": cut})
         return sorted(found, key=lambda item: item["name"].lower())
+
+    def classes_of(self, build):
+        """The class of a build; two of them when only the shared start of the tree tells it."""
+        ascendancy = build.get("ascendancy")
+        if isinstance(ascendancy, str) and ascendancy in self.tree.ascendancies:
+            return [re.sub(r"\d.*", "", ascendancy)]
+        taken = set(taken_nodes(build))
+        return next((names for start, names in self.tree.classes.items() if taken & {start, *self.tree.links[start]}), [])
+
+    def guides(self, builds):
+        """Every guide with the ascendancies its class can take; `ascent` is None while it is not clear which one is meant."""
+        ascents = {ascent["guide"]: ascent for ascent in self.ascents(builds)}
+        stages = {}
+        for item in builds:
+            stages.setdefault(family(item["name"]), []).append(item)
+        found = []
+        for name, items in stages.items():
+            named = [item["ascendancy"] for item in items if item["ascendancy"] in self.tree.ascendancies]
+            classes = [re.sub(r"\d.*", "", named[0])] if named else next((item["classes"] for item in items if item["classes"]), [])
+            offered = self.tree.of_class(classes)
+            if offered:
+                found.append({"guide": name, "ascent": ascents.get(name), "offered": offered, "named": list(dict.fromkeys(named)),
+                              "picks": {node: pick for item in items for node, pick in item["picks"].items()},
+                              "own": "id" in self.choices().get(name, {})})
+        return found
+
+    def choices(self):
+        saved = read_json(self.memory)
+        return {name: choice for name, choice in saved.items() if isinstance(choice, dict)}
+
+    def remember(self, name, choice):
+        choices = self.choices()
+        choices.pop(name, None)
+        if choice:
+            choices[name] = choice
+        self.memory.parent.mkdir(parents=True, exist_ok=True)
+        write_json(self.memory, choices)
+
+    def stages(self, name):
+        for item in self.list():
+            if family(item["name"]) == name:
+                yield item, parse_build(item["path"].read_bytes())
+
+    def write(self, item, build):
+        self.save(item["path"].stem, json.dumps(build, ensure_ascii=False, indent=1).encode("utf-8"))
+
+    def own_part(self, build):
+        """What the author wrote about the ascendancy, to be able to bring it back."""
+        return {"ascendancy": build.get("ascendancy"), "nodes": [entry for entry in build.get("passives") or [] if entry_id(entry) in self.tree.ascendancy]}
+
+    def choose(self, name, ascendancy, order, note):
+        """Puts the ascendancy the player chose into every stage of the guide."""
+        stages, choice = list(self.stages(name)), self.choices().get(name, {})
+        guide = choice.get("guide") if "id" in choice else {item["name"]: self.own_part(build) for item, build in stages}
+        picks = {node: pick for item, _ in stages for node, pick in item["picks"].items()}
+        self.remember(name, {"picks": {**picks, **choice.get("picks", {})}, "id": ascendancy, "order": order, "guide": guide})
+        self.apply(name, note)
+
+    def apply(self, name, note):
+        choice = self.choices()[name]
+        for item, build in self.stages(name):
+            if "id" in choice:
+                order = choice["order"]
+                starts = {node for node in self.tree.ascendancy_starts if self.tree.home[node] == choice["id"]}
+                build = with_ascendancy(without_ascendancy(build, self.tree), choice["id"], order, starts, note)
+            self.write(item, with_picks(build, choice.get("picks", {}), self.tree))
+
+    def give_back(self, name):
+        """The ascendancy as the author of the guide wrote it."""
+        choice = self.choices().get(name, {})
+        for item, build in self.stages(name):
+            part = choice.get("guide", {}).get(item["name"])
+            if part:
+                build = without_ascendancy(build, self.tree)
+                build = {**build, "passives": [*build["passives"], *part["nodes"]], **({"ascendancy": part["ascendancy"]} if part["ascendancy"] else {})}
+                self.write(item, with_picks(build, choice.get("picks", {}), self.tree))
+        self.remember(name, {"picks": choice.get("picks", {})})
+
+    def pick(self, name, node, number):
+        choice = self.choices().get(name, {})
+        choice["picks"] = {**choice.get("picks", {}), node: number}
+        self.remember(name, choice)
+        for item, build in self.stages(name):
+            self.write(item, with_picks(build, {node: number}, self.tree))
+
+    def keep_choices(self, names, note):
+        """After an import: the player's choice goes into the fresh files, unless the guide is for another class now."""
+        kept = []
+        for name in dict.fromkeys(map(family, names)):
+            choice = self.choices().get(name)
+            if not choice:
+                continue
+            stages = list(self.stages(name))
+            if "id" in choice:
+                fresh = {item["name"]: self.own_part(build) for item, build in stages if item["name"] in names}
+                known = {*choice["order"]} <= self.tree.ascendancy and choice["id"] in self.tree.ascendancies
+                if not known or not any(choice["id"] in self.tree.of_class(item["classes"]) for item, _ in stages if item["name"] in names):
+                    self.remember(name, None)
+                    continue
+                choice["guide"] = {**choice["guide"], **fresh}
+                self.remember(name, choice)
+                kept.append(self.tree.ascendancies[choice["id"]])
+            self.apply(name, note)
+        return kept
 
     def ascents(self, builds):
         """What every guide takes in its ascendancy: its id, the nodes in order and the stages where the author left it out."""
@@ -236,9 +378,9 @@ class BuildFiles:
             ids = {item["ascendancy"] for item in stages if item["climb"]}
             if len(ids) == 1 and ids <= set(self.tree.ascendancies):  # Two different ones: nobody can tell which is meant.
                 order = self.tree.ascent([item["climb"] for item in stages])
-                full = max((item["climb"] for item in stages), key=len)
+                full = set(max((item["climb"] for item in stages), key=len))
                 if not set(order) <= full:  # The guide changes its mind on the way: the fullest stage counts.
-                    order = self.tree.ascent([item["climb"] & full for item in stages])
+                    order = self.tree.ascent([[node for node in item["climb"] if node in full] for item in stages])
                 bare = [item for item in stages if not item["climb"] and item["ascendancy"] in {"", *ids}]
                 found.append({"guide": name, "id": ids.pop(), "order": order, "missing": bare if order else []})
         return found
@@ -248,9 +390,10 @@ class BuildFiles:
         changed = 0
         for ascent in self.ascents(self.list()):
             starts = {node for node in self.tree.ascendancy_starts if any(node in self.tree.links[other] for other in ascent["order"])}
+            picks = {node: pick for item, _ in self.stages(ascent["guide"]) for node, pick in item["picks"].items()}
             for item in ascent["missing"]:
                 build = with_ascendancy(parse_build(item["path"].read_bytes()), ascent["id"], ascent["order"], starts, note)
-                self.save(item["path"].stem, json.dumps(build, ensure_ascii=False, indent=1).encode("utf-8"))
+                self.write(item, with_picks(build, picks, self.tree))
                 changed += 1
         return changed
 

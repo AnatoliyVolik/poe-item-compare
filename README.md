@@ -37,7 +37,7 @@ After you change gear or passives, import again and save. The game must be in En
 | F6 | Price of an item, or a ready search on the official trade site |
 | F5 | Which mods are worth crafting on an item |
 | F4 | Add loot to the farming profit counter |
-| F11 | Circle the nodes of a farming strategy on the atlas tree (PoE 2) |
+| F11 | Circle the nodes of a farming strategy on the atlas tree, or frame the guide's option in a "Select One" window of the passive tree (PoE 2) |
 
 **Follow a guide on the game's own passive tree (PoE 2)**
 
@@ -81,7 +81,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 | F6 | Цена вещи или готовый поиск на официальном торговом сайте |
 | F5 | Какие свойства стоит скрафтить на вещи |
 | F4 | Добавить добычу в счётчик прибыли от фарма |
-| F11 | Обвести узлы стратегии фарма на дереве атласа (PoE 2) |
+| F11 | Обвести узлы стратегии фарма на дереве атласа или вариант гайда в окне «Select One» дерева пассивок (PoE 2) |
 
 **Гайд прямо в дереве пассивок игры (PoE 2)**
 
@@ -114,11 +114,13 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
   і додає його у фарм. Мапи й час на них рахуються за журналом гри `Client.txt`.
 - **F3**: показати або сховати свою нотатку поверх гри.
 - **F11**: обвести вузли стратегії на дереві атласу (PoE 2). Гілку вибираєш на картці стратегії, у грі показуєш курсором
-  початок гілки, а програма малює кільця з номерами. Екран вона для цього не читає.
+  початок гілки, а програма малює кільця з номерами. Якщо відкрите вікно «Select One» дерева пасивок, та сама клавіша
+  один раз читає текст з екрана й обводить варіант, вибраний для гайда (клієнт гри англійською).
 - Вкладка «Апгрейди» знаходить слоти, які варто покращити першими, і відкриває готовий пошук на торговому сайті.
 - Вкладка «Білди» (PoE 2) додає гайд у саму гру: приймає Build File з Mobalytics чи Maxroll або код Path of Building
   і кладе його в папку вбудованого Build Planner, а гра підсвічує потрібні ноди в дереві пасивок.
   Там само видно сходження білда по порядку; в етапи, де автор його не вписав, програма може його додати.
+  Можна вибрати й інше сходження та свої вузли: вибір лишається після нового імпорту.
 - Вкладка «Ціни» показує всі ціни за категоріями та їх зміну за 7 днів.
 - Інтерфейс українською, англійською або російською. У налаштуваннях можна змінити клавіші, розмір картки,
   час показу і те, що важливіше: шкода чи виживання.

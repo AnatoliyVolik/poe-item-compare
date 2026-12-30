@@ -547,6 +547,12 @@ function POB_tree_files(name)
 				local node = spec.allocNodes[nodeId]
 				if node and node.stringId and override.isAttribute and override.dn then
 					picks[node.stringId] = "Allocate " .. override.dn
+				elseif node and node.stringId and override.variantEffectId then
+					for number, option in ipairs(spec.tree.nodes[nodeId].options or {}) do
+						if option.effectId == override.variantEffectId then
+							picks[node.stringId] = "<gold>{" .. number .. " · " .. (option.dn or option.name) .. "}"
+						end
+					end
 				end
 			end
 			for _, passive in ipairs(content.passives) do

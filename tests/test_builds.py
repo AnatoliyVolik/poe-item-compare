@@ -12,7 +12,7 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from build_export import export  # noqa: E402
-from build_files import BuildFiles, NotABuild, current_tree, entry_id, parse_build, planner_folder, pob_xml, read_source, read_text, repaired, safe_name, taken_nodes  # noqa: E402
+from build_files import BuildFiles, NotABuild, current_tree, entry_id, parse_build, picks_of, planner_folder, pob_xml, read_source, read_text, repaired, safe_name, taken_nodes  # noqa: E402
 from build_panel import BuildPanel  # noqa: E402
 from theme import Fonts  # noqa: E402
 
@@ -154,8 +154,60 @@ def main():
         stages.save("Way - 4", json.dumps({"name": "Way - 4", "passives": ["AscendancyMonk3Start", "AscendancyMonk3Small1"], "ascendancy": "Monk3"}).encode())
         check("two different ascendancies: no guessing", stages.ascents(stages.list()) == [])
 
+        guides = {guide["guide"]: guide for guide in stages.guides(stages.list())}
+        check("two ascendancies in one guide: both are named, three are offered", guides["Way"]["ascent"] is None
+              and guides["Way"]["named"] == ["Monk1", "Monk3"] and guides["Way"]["offered"] == ["Monk1", "Monk2", "Monk3"])
+
+        # The player's own ascendancy instead of the guide's.
+        def passives(name):
+            build = parse_build((stages.folder / f"{name}.build").read_bytes())
+            return build.get("ascendancy"), taken_nodes(build), build
+
+        before = {name: passives(name)[:2] for name in ("Way - 1", "Way - 3", "Way - 4")}
+        lucid, dream, gift = (f"AscendancyMonk3{end}" for end in ("Notable6_Choice", "Notable5", "Notable4"))
+        own = tree.climb_to(tree.climb_to([], lucid), gift)
+        check("the way to a node is added", len(own) == 6 and own[1] == dream and own[3] == lucid and tree.is_climb(own))
+        check("without a node what hung on it goes too", tree.climb_without(own, dream) == own[4:] and tree.climb_without(own, lucid) == [*own[:2], *own[4:]])
+        stages.choose("Way", "Monk3", own, str)
+        check("own ascendancy is in every stage, the tree is kept", all(passives(f"Way - {n}")[0] == "Monk3" and set(own) <= set(passives(f"Way - {n}")[1])
+              and not any("Monk1" in node for node in passives(f"Way - {n}")[1]) for n in (1, 2, 3, 4)) and "melee17" in passives("Way - 3")[1])
+        way = next(guide for guide in stages.guides(stages.list()) if guide["guide"] == "Way")
+        check("order of the player is kept", way["own"] and way["ascent"]["order"] == own and not way["ascent"]["missing"])
+        check("options of a node", [text.split()[-1] for text in tree.options[lucid]] == ["Purple", "Blue", "Red"])
+        stages.pick("Way", lucid, 2)
+        stages.pick("Way", lucid, 1)
+        note = next(e for e in passives("Way - 2")[2]["passives"] if entry_id(e) == lucid)["additional_text"]
+        check("picked option is written once", note.count("<gold>") == 1 and note.startswith("<gold>{1 · All Flames") and note.endswith("\n4"))
+        fresh = json.dumps({"name": "Way - 3", "passives": ["melee17", *more], "ascendancy": "Monk1"}).encode()
+        stages.save("Way - 3", fresh)
+        check("own choice comes back after an import", stages.keep_choices(["Way - 3"], str) == ["Acolyte of Chayula"]
+              and passives("Way - 3")[0] == "Monk3" and stages.list()[-2]["picks"] == {lucid: 1})
+        stages.give_back("Way")
+        check("back to the guide's version", {name: passives(name)[:2] for name in before} == before)
+        stages.choose("Way", "Monk3", own, str)
+        stages.save("Way - 3", json.dumps({"name": "Way - 3", "passives": ["AscendancyWitch1Start"], "ascendancy": "Witch1"}).encode())
+        check("a guide for another class drops the choice", stages.keep_choices(["Way - 3"], str) == [] and "Way" not in stages.choices()
+              and passives("Way - 3")[0] == "Witch1")
+        chosen = XML.replace('ascendClassName="None"', 'ascendClassName="Acolyte of Chayula"').replace('ascendClassId="0"', 'ascendClassId="3"').replace(
+            'nodes="7576,10364,14725,56045"', 'nodes="7576,10364,14725,56045,74,1347,50098,11771,52395"').replace(
+            'treeVersion="1_0"/>', 'treeVersion="1_0"><Overrides><VariantOverride nodeId="52395" effectId="26283"/></Overrides></Spec>')
+        late = next((parse_build(data) for title, data in export(chosen, "Pick") if title.endswith("Endgame")), None)
+        check("option chosen in Path of Building is taken over", late and picks_of(late, tree) == {lucid: 2})
+
         root = tk.Tk()
         root.withdraw()
+        shown = BuildPanel(root, Fonts(root, 1), stages)
+        shown.render()
+        shown.edit("Alone", "Monk3", [])
+        shown.toggle(lucid)
+        shown.toggle(gift)
+        shown.toggle("AscendancyMonk3Notable1")
+        full = list(shown.draft["order"])
+        shown.toggle("AscendancyMonk3Notable9")
+        check("no more than eight points", len(full) == 8 and shown.draft["order"] == full)
+        shown.change(stages.choose, "Alone", "Monk3", full, str)
+        check("chosen in the window", shown.draft is None and passives("Alone")[0] == "Monk3" and set(full) <= set(passives("Alone")[1]))
+        shown.destroy()
         sent = []
         panel = BuildPanel(root, Fonts(root, 1), files, lambda *given: sent.append(given) or made)
         panel.clipboard_get = lambda: code(XML)
