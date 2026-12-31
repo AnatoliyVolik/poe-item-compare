@@ -64,7 +64,7 @@ def compile_screen_text(output):
     command += [f"/r:{FRAMEWORK / (name + '.dll')}" for name in names]
     command += [f"/r:{metadata / f'Windows.{name}.winmd'}"
                 for name in ("Foundation", "Globalization", "Graphics", "Media", "Storage")]
-    result = subprocess.run(command + [str(INSTALLER / "ScreenText.cs"), str(INSTALLER / "Bag.cs")], capture_output=True, text=True,
+    result = subprocess.run(command + [str(INSTALLER / "ScreenText.cs"), str(INSTALLER / "Bag.cs"), str(INSTALLER / "TreeFinder.cs")], capture_output=True, text=True,
                             encoding="mbcs", errors="replace")
     if result.returncode:
         raise SystemExit(f"compile failed: ScreenText.cs\n{result.stdout}\n{result.stderr}")

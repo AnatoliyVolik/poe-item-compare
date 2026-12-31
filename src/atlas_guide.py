@@ -1,7 +1,7 @@
 """Lights up the nodes of a farming strategy over the atlas tree of the game.
 
-The game's own Build Planner knows nothing about the atlas. The program does not read the screen here: the player points
-at one or two nodes, and the places of all others follow from the shape of the tree.
+The game's own Build Planner knows nothing about the atlas. One key press takes one look at the game window and finds the
+branch by its shape. When that fails, the player points at two nodes, and the places of all others follow from them.
 """
 import math
 import tkinter as tk
@@ -15,10 +15,12 @@ from theme import BG, FG, GOLD, INK, LINE, MUTED, TEXT_FONT, Fonts, label
 KEY = "#010203"  # Transparent.
 RINGS = {"small": 30, "big": 48, "choice": 60}
 BONUS_LENGTH = 46
+KINDS = {"start": 0, "small": 0, "big": 1, "choice": 2}  # Sizes of the nodes in TreeFinder.cs.
+SURE = 0.75  # The open branch gets about 0.88, other pictures of the game at most 0.65.
 
 
 class AtlasGuide:
-    """What to light up, and how far the player's game is zoomed out."""
+    """What to light up, and how far the game is zoomed out now."""
 
     def __init__(self, path, game):
         self.path, self.atlas = path, load(game)
@@ -27,8 +29,7 @@ class AtlasGuide:
         self.title, self.text = (saved[key] if isinstance(saved.get(key), str) else "" for key in ("title", "text"))
         self.tree = self.atlas.valid([key for key in tree if isinstance(key, int)]) if self.atlas else []
         self.branch = saved.get("branch") if saved.get("branch") in BRANCHES else ""
-        zoom = saved.get("zoom")
-        self.zoom = zoom if isinstance(zoom, float) and 0 < zoom < 1 else None  # Screen heights in one unit of the tree.
+        self.zoom = None  # Screen heights in one unit of the tree.
 
     def nodes(self):
         return [key for key in self.tree if self.atlas.nodes[key].branch == self.branch] if self.branch else []
@@ -51,8 +52,27 @@ class AtlasGuide:
         if short < height * 0.05 or (tree[0] * screen[0] + tree[1] * screen[1]) / (long * short) < 0.985:
             return False
         self.zoom = short / long / height
-        self.save()
         return True
+
+    def shape(self, branch):
+        """The branch for the search on the screen, counted from its start."""
+        nodes, start = self.atlas.nodes, self.atlas.nodes[self.atlas.starts[branch]]
+        rest = [node for node in nodes.values() if node.branch == branch and node.kind != "start"]
+        return " ".join(f"{node.x - start.x} {node.y - start.y} {KINDS[node.kind]}" for node in [start, *rest])
+
+    def find(self, look, others=False):
+        """(branch, zoom, place of its start) in the game window, or None. `look` is ScreenReader.tree without the area.
+
+        Looks for the chosen branch, or for the other ones of the strategy: the player may have opened another.
+        """
+        if not self.nodes():
+            return None
+        branches = [branch for branch, count in self.atlas.points(self.tree).items() if count and branch != self.branch] if others else [self.branch]
+        found = max(((look(self.shape(branch)), branch) for branch in branches), key=lambda item: item[0]["score"], default=None)
+        if not found or found[0]["score"] < SURE:
+            return None
+        answer, branch = found
+        return branch, answer["zoom"], (answer["x"], answer["y"])
 
     def places(self, first, height):
         """{node: (x, y)} on the screen when the start of the branch is at `first`."""
@@ -60,13 +80,9 @@ class AtlasGuide:
         return {key: (first[0] + (self.atlas.nodes[key].x - start.x) * size, first[1] + (self.atlas.nodes[key].y - start.y) * size)
                 for key in self.nodes()}
 
-    def forget_zoom(self):
-        self.zoom = None
-        self.save()
-
     def save(self):
         try:
-            write_json(self.path, {"title": self.title, "tree": self.tree, "branch": self.branch, "text": self.text, "zoom": self.zoom})
+            write_json(self.path, {"title": self.title, "tree": self.tree, "branch": self.branch, "text": self.text})
         except OSError as error:
             print(f"atlas guide not saved: {error}", flush=True)
 
@@ -97,28 +113,27 @@ class AtlasMarks:
     def px(self, size):
         return round(size * self.scale)
 
-    def press(self, area, x, y):
-        """One press of the key. False when there is nothing to light up yet."""
+    def press(self, area, x, y, found=None):
+        """One press of the key; `found` is what AtlasGuide.find saw. False when there is nothing to light up yet."""
         if not self.guide.atlas or not self.guide.nodes():
             self.off()
             return False
         self.area = area
         spot, height = (x - area[0], y - area[1]), area[3]
-        if self.step == "off":
+        if self.step == "on":
+            self.off()
+        elif found:
+            self.guide.branch, self.guide.zoom, self.first = found
+            self.light()
+        elif self.step == "off":
             self.ask("first")
         elif self.step == "first":
             self.first = spot
-            if self.guide.zoom:
-                self.light()
-            else:
-                self.ask("second")
-        elif self.step == "second":
-            if self.guide.measure(self.first, spot, height):
-                self.light()
-            else:
-                self.ask("first", t("Не збігається з деревом. Спробуй ще раз."))
+            self.ask("second")
+        elif self.guide.measure(self.first, spot, height):
+            self.light()
         else:
-            self.off()
+            self.ask("first", t("Не збігається з деревом. Спробуй ще раз."))
         return True
 
     def off(self):
@@ -157,7 +172,7 @@ class AtlasMarks:
         if warning:
             label(self.body, self.fonts, warning, GOLD, 13, wrap=330).pack(anchor="w", pady=(px(4), 0))
         text = (t("Наведи курсор на вузол «{name}» і натисни {key}.", name=node.name, key=self.key) if step == "second" else
-                t("Відкрий дерево атласу й віддали його до кінця. Наведи курсор на початок гілки й натисни {key}.", key=self.key))
+                t("Цієї гілки на екрані не видно. Відкрий її в дереві атласу, наведи курсор на її початок і натисни {key}.", key=self.key))
         label(self.body, self.fonts, text, FG, 15, wrap=330).pack(anchor="w", pady=(px(4), px(8)))
         picture = TreeCanvas(self.body, self.fonts, guide.atlas, guide.tree, px(330), live=False)
         picture.configure(width=px(330))

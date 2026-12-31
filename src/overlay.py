@@ -641,13 +641,22 @@ def read_choice(choices, reader, area):
         return None
 
 
+def find_branch(guide, reader, area, others=False):
+    """Where the branch of the player's strategy is in the game window, or None."""
+    try:
+        return guide.find(lambda shape: reader.tree(*area, shape), others)
+    except Exception as error:  # A bad look must not stop the overlay.
+        print(f"atlas not read: {error}", flush=True)
+        return None
+
+
 def unregister_keys(hotkeys):
     for index in range(1, len(hotkeys) + 1):
         user32.UnregisterHotKey(None, index)
 
 
 def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follow_game=False, store=None,
-           map_rules=None, atlas_busy=lambda: False):
+           map_rules=None, guide=None, atlas_step=lambda: "off"):
     reader = ScreenReader()
     choices = ChoiceGuide() if game == "poe2" else None
     message = W.MSG()
@@ -749,12 +758,14 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         events.put(("notes", foreground_area()))
                         continue
                     if message.wParam == 10:
-                        area, found = foreground_area(), None
-                        if choices and not atlas_busy():
+                        area, step, found, place = foreground_area(), atlas_step(), None, None
+                        if choices and step in ("off", "first"):
                             events.put(("hide", None))
                             time.sleep(0.08)
-                            found = read_choice(choices, reader, area)
-                        events.put(("choice", (area, *found, x, y)) if found else ("atlas", (area, x, y)))
+                            place = find_branch(guide, reader, area)
+                            found = read_choice(choices, reader, area) if not place and step == "off" else None
+                            place = place or (None if found else find_branch(guide, reader, area, True))
+                        events.put(("choice", (area, *found, x, y)) if found else ("atlas", (area, x, y, place)))
                         continue
                     if message.wParam == 9:
                         events.put(("hide", None))
@@ -987,7 +998,7 @@ def main():
 
     threading.Thread(target=keep_prices, daemon=True).start()
     thread = threading.Thread(target=worker, args=(events, commands, stop, settings.codes(), settings.profile, not args.no_log,
-                                    args.game, bool(args.parent_pid), store, map_rules, lambda: marks.step != "off"),
+                                    args.game, bool(args.parent_pid), store, map_rules, guide, lambda: marks.step),
                               daemon=True)
     thread.start()
     if args.parent_pid:
@@ -1024,10 +1035,10 @@ def main():
                     else:
                         overlay.show(message_card(name, t("Спершу вибери варіант у вкладці «Білди», і програма обведе його тут.")), x, y)
                 elif kind == "atlas":
-                    area, x, y = value
+                    area, x, y, place = value
                     note.refresh(notes)
                     marks.key = settings.keys["atlas"]
-                    if not marks.press(area, x, y):
+                    if not marks.press(area, x, y, place):
                         text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі». Варіанти «Select One» вибирай у вкладці «Білди».")
                                 if guide.atlas else t("Дерево атласу є тільки для PoE 2."))
                         overlay.show(message_card(t("Нічого підсвічувати"), text), x, y)

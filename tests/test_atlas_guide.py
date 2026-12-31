@@ -59,11 +59,33 @@ def main():
         check("one more press hides", marks.step == "off" and marks.rings.state() == "withdrawn")
         marks.press(AREA, 0, 0)
         marks.press(AREA, 700, 300)
-        check("known zoom: one node is enough", marks.step == "on")
+        check("the zoom may have changed: both nodes are asked again", marks.step == "second")
+        marks.off()
+        marks.press(AREA, 0, 0, ("Ritual", guide.zoom, (800, 350)))
+        check("found on the screen: one press is enough", marks.step == "on" and marks.first == (800, 350))
+        marks.press(AREA, 0, 0, ("Ritual", guide.zoom, (800, 350)))
+        check("the next press hides it", marks.step == "off")
+        marks.press(AREA, 0, 0)
+        marks.press(AREA, 0, 0, ("Main", 0.0004, (800, 350)))
+        check("another open branch of the strategy is lit instead", marks.step == "on" and guide.branch == "Main")
+        guide.branch = "Ritual"
+
+        def look(scores, asked):
+            def answer(shape):
+                asked.append(shape)
+                branch = next(branch for branch in atlas.starts if guide.shape(branch) == shape)
+                return {"score": scores.get(branch, 0.4), "zoom": 0.0004, "x": 5.0, "y": 6.0}
+            return answer
+
+        asked = []
+        check("the chosen branch is looked for first", guide.find(look({"Ritual": 0.9}, asked)) == ("Ritual", 0.0004, (5.0, 6.0)) and len(asked) == 1)
+        check("something else on the screen", guide.find(look({}, asked)) is None and guide.find(look({}, asked), True) is None)
+        asked.clear()
+        check("then the other ones the strategy has", guide.find(look({"Main": 0.9, "Abyss": 0.99}, asked), True)[0] == "Main" and len(asked) == 1)
         marks.resume((0, 0, 800, 600))
         check("another size of the game window: start again", marks.step == "off")
         again = AtlasGuide(path, "poe2")
-        check("remembered", (again.tree, again.branch, again.title, again.zoom) == (guide.tree, "Ritual", "Farm", guide.zoom))
+        check("remembered", (again.tree, again.branch, again.title, again.zoom) == (guide.tree, "Ritual", "Farm", None))
         path.write_text('{"tree": ["x", 999999], "branch": 5, "zoom": "a", "title": 3}', encoding="utf-8")
         broken = AtlasGuide(path, "poe2")
         check("damaged file is harmless", broken.nodes() == [] and broken.zoom is None and broken.title == "")

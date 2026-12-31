@@ -36,6 +36,10 @@ class ScreenReader:
         """Cells of the open inventory in the game window; see bag.recognise."""
         return self._ask(f"bag {left} {top} {width} {height}", timeout)
 
+    def tree(self, left, top, width, height, shape, timeout=8):
+        """Where a shape of discs is in a screen area: {"score", "zoom", "x", "y"}; shape is "x y kind ..."."""
+        return self._ask(f"tree {left} {top} {width} {height} {shape}", timeout)
+
     def _ask(self, request, timeout):
         if not self.exe:
             raise OSError("ScreenText.exe не знайдено")

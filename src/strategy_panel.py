@@ -164,11 +164,6 @@ class StrategyPanel(tk.Frame):
             self.guide_changed()
             self.render()
 
-        def forget():
-            guide.forget_zoom()
-            self.guide_changed()
-            self.render()
-
         line = tk.Frame(box, bg=box["bg"])
         line.pack(fill="x", pady=(px(8), 0))
         label(line, fonts, t("Підсвітити в грі"), GOLD, 13, bold=True).pack(side="left", padx=(0, px(10)))
@@ -177,9 +172,7 @@ class StrategyPanel(tk.Frame):
                 Button(line, fonts, t(BRANCHES[branch]), lambda branch=branch: choose(branch),
                        "main" if branch == lit else "plain", padx=px(9)).pack(side="left", padx=(0, px(6)))
         if lit:
-            if guide.zoom:
-                Button(line, fonts, t("Кільця не збігаються"), forget, "quiet").pack(side="right")
-            label(box, fonts, t("Відкрий дерево атласу в грі й натисни {key}. Якщо посунеш дерево, натисни {key} двічі й покажи початок гілки знову.",
+            label(box, fonts, t("Відкрий цю гілку в дереві атласу й натисни {key}: програма сама обведе вузли. Якщо посунеш чи наблизиш дерево, натисни {key} двічі.",
                                 key=self.key), MUTED, 12, wrap=740).pack(anchor="w", pady=(px(4), 0))
 
     def show_bonuses(self, box, item, bonuses):
