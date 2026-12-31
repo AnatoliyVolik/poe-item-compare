@@ -632,6 +632,15 @@ def price_check(store, text, game):
     return None, (item, store.book.league if store.book else None, price, source_note(store.book) if price else "")
 
 
+def read_choice(choices, reader, area):
+    """What the open "Select One" window shows, or None: then the key belongs to the atlas."""
+    try:
+        return choices.look(lambda: reader.read(*area))
+    except Exception as error:  # A bad look must not stop the overlay.
+        print(f"choice not read: {error}", flush=True)
+        return None
+
+
 def unregister_keys(hotkeys):
     for index in range(1, len(hotkeys) + 1):
         user32.UnregisterHotKey(None, index)
@@ -744,10 +753,7 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         if choices and not atlas_busy():
                             events.put(("hide", None))
                             time.sleep(0.08)
-                            try:
-                                found = choices.look(lambda: reader.read(*area))
-                            except (OSError, ValueError, KeyError) as error:
-                                print(f"choice not read: {error}", flush=True)
+                            found = read_choice(choices, reader, area)
                         events.put(("choice", (area, *found, x, y)) if found else ("atlas", (area, x, y)))
                         continue
                     if message.wParam == 9:

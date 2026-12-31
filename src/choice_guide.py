@@ -24,10 +24,10 @@ def likeness(line, option):
     return sum(sizes) / len(line), sum(size * size for size in sizes) ** 0.5 / len(line)
 
 
-def seen_options(answer, options):
+def seen_options(lines, options):
     """{number: box} of the options of one node among the OCR lines."""
     texts, found = [letters(option) for option in options], {}
-    for line in answer["lines"]:
+    for line in lines:
         text = letters("".join(word[0] for word in line["words"]))
         if len(text) < 8:
             continue
@@ -59,15 +59,15 @@ class ChoiceGuide:
     def look(self, read):
         """None when no such window is open, else (name of the node, boxes to frame, was an option chosen).
 
-        `read` gives the OCR of the game window; it is not called when no guide has such nodes.
+        `read` gives the OCR lines of the game window (ScreenReader.read); it is not called when no guide has such nodes.
         """
         wanted = self.wanted()
         if not wanted:
             return None
-        answer = read()
+        lines = read()
         best = None
         for node, numbers in wanted.items():
-            found = seen_options(answer, self.files.tree.options[node])
+            found = seen_options(lines, self.files.tree.options[node])
             if len(found) > 1 and (best is None or len(found) > len(best[1])):  # One line alone may be a tooltip.
                 best = node, found, numbers
         if not best:

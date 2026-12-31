@@ -8,7 +8,9 @@ import tkinter as tk
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from build_files import BuildFiles, current_tree  # noqa: E402
+from screen_text import ScreenReader  # noqa: E402
 from choice_guide import ChoiceGuide, ChoiceMark, seen_options  # noqa: E402
+from overlay import read_choice  # noqa: E402
 
 LUCID = "AscendancyMonk3Notable6_Choice"
 # What Windows read in the game; the Russian engine sees the same lines with some letters of its own.
@@ -28,8 +30,19 @@ def check(name, condition):
 
 def answer(rows):
     """Lines of the screen reader: every word has its own box."""
-    return {"lines": [{"lang": "en-US", "words": [[word, x + i * w / len(text.split()), y, w / len(text.split()), h]
-                                                   for i, word in enumerate(text.split())]} for text, x, y, w, h in rows]}
+    return [{"lang": "en-US", "words": [[word, x + i * w / len(text.split()), y, w / len(text.split()), h]
+                                        for i, word in enumerate(text.split())]} for text, x, y, w, h in rows]
+
+
+class Screen(ScreenReader):
+    """The real reader with the answer of ScreenText.exe replaced."""
+
+    def __init__(self, reply):
+        super().__init__()
+        self.reply = reply
+
+    def _ask(self, request, timeout):
+        return self.reply
 
 
 def main():
@@ -65,6 +78,14 @@ def main():
         check("the chosen line is hidden: said so", guide.look(lambda: answer(SCREEN[:3] + SCREEN[4:])) == ("Lucid Dreaming", [], True))
         check("another window of the game is left alone", guide.look(lambda: answer(SCREEN[:3] + SCREEN[-1:])) is None
               and guide.look(lambda: answer(SCREEN[:4])) is None)
+
+        area = (0, 0, 824, 680)
+        check("a press of the key reads the window through the real reader",
+              read_choice(guide, Screen({"lines": answer(SCREEN)}), area) == (name, boxes, True))
+        check("no such window: the key is left to the atlas", read_choice(guide, Screen({"lines": answer(SCREEN[:1])}), area) is None
+              and read_choice(guide, Screen({"lines": []}), area) is None)
+        check("a broken answer does not stop the overlay", read_choice(guide, Screen({"lines": [None]}), area) is None
+              and read_choice(guide, Screen({}), area) is None)
 
         root = tk.Tk()
         root.withdraw()
