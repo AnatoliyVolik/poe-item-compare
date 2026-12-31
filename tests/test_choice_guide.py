@@ -72,6 +72,14 @@ def main():
             ("3 Abysses have a 20% chance to contai", 207, 476, 370, 19), ("additional Abyss", 606, 476, 145, 16)]
     box = framed_option(answer(read), [text for _, text in atlas.options[pit]], 3)
     check("the option of the atlas node is framed", box and round(box[1]) == 476 and round(box[0]) == 207)
+    # Options whose words are not in the data: by the numbers.
+    rows = [("On the Wind", 400, 200, 160, 21), ("Adjust how Azmeri Spirits behave", 195, 327, 350, 20), ("1", 208, 396, 9, 19), ("Spirits are quick", 235, 396, 200, 19),
+            ("2 Spirits are calm", 207, 436, 220, 19), ("3 Spirits are trapped", 207, 476, 250, 19), ("2", 1500, 400, 9, 19)]
+    first, second = (framed_option(answer(rows), ["", "", ""], number, name="On the Wind") for number in (1, 2))
+    check("a line without known words is found by its number", [round(value) for value in first] == [208, 396, 227, 19] and second[:2] == (207, 436) and second[0] + second[2] < 440)
+    check("a number alone is not a window", framed_option(answer([rows[0], rows[-1]]), ["", "", ""], 2, name="On the Wind") is None
+          and framed_option(answer([("3 a", 10, 10, 50, 19), ("1 b", 10, 50, 50, 19), ("2 c", 10, 90, 50, 19), rows[0]]), ["", "", ""], 2, name="On the Wind") is None)
+    check("the window of another node is not taken for this one", framed_option(answer(rows), ["", "", ""], 1, name="Vile Treasures") is None)
     lost, wrong = [], []
     for key, options in atlas.options.items():
         node, texts = atlas.nodes[key], [text for _, text in options]
@@ -90,7 +98,7 @@ def main():
     print("   not found:", lost)
     print("   wrong:", wrong)
     check("options of the atlas: never another line", not wrong)
-    check("options of the atlas: nearly all are found", len(lost) < 12)
+    check("options of the atlas: only one-word ones and a cut one need their numbers", len(lost) < 4)
 
     with tempfile.TemporaryDirectory() as folder:
         files = BuildFiles(pathlib.Path(folder) / "planner", tree, lambda path: path.unlink())

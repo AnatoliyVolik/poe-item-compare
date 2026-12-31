@@ -22,6 +22,7 @@ class StrategyPanel(tk.Frame):
         super().__init__(parent, bg=BG)
         self.fonts, self.store, self.log, self.farm_it, self.changed = fonts, store, log, farm_it, changed
         self.atlas, self.page, self.branch = load(store.game), None, {}
+        self.picked = {}  # {strategy: nodes chosen here}: they stay in sight, to be able to change them.
         self.guide, self.key, self.guide_changed = guide, "F11", lambda: None
         self.open_url, self.book, self.opened, self.asked, self.form = open_url, None, set(), None, None
         px = fonts.px
@@ -129,6 +130,7 @@ class StrategyPanel(tk.Frame):
             self.picture(box, taken, 260, show).pack(fill="x")
             if self.guide:
                 self.show_guide(box, item, taken)
+            self.show_open(box, item, taken)
         for name, title in self.texts(item):
             bonuses, text = self.atlas.bonuses(taken, item[name]) if taken and name == "nodes" else ({}, item[name])
             if bonuses or text:
@@ -174,6 +176,36 @@ class StrategyPanel(tk.Frame):
         if lit:
             label(box, fonts, t("Відкрий цю гілку в дереві атласу й натисни {key}: програма сама обведе вузли. Якщо посунеш чи наблизиш дерево, натисни {key} двічі.",
                                 key=self.key), MUTED, 12, wrap=740).pack(anchor="w", pady=(px(4), 0))
+
+    def show_open(self, box, item, taken):
+        """Nodes whose option the guide does not tell: the player picks it here."""
+        fonts, px = self.fonts, self.fonts.px
+        missing, picked = self.atlas.open_choices(taken, item["nodes"]), self.picked.get(item["id"], set())
+        rows = [key for key in taken if key in missing or key in picked]
+        if not rows:
+            return
+        chosen, numbers = self.atlas.wanted(taken, item["nodes"]), self.atlas.numbers(taken)
+        label(box, fonts, t("Гайд не каже, що вибрати"), GOLD, 13, bold=True).pack(anchor="w", pady=(px(10), px(2)))
+        for key in rows:
+            node = self.atlas.nodes[key]
+            label(box, fonts, f"{t(BRANCHES[node.branch])} {numbers[key]}. {node.name}", MUTED, 12).pack(anchor="w", pady=(px(4), px(2)))
+            grid = tk.Frame(box, bg=box["bg"])
+            grid.pack(anchor="w")
+            now = chosen.get(key, (None,))[0]
+            for at, (name, text) in enumerate(self.atlas.options[key]):
+                Button(grid, fonts, f"{at + 1} · {name}", lambda key=key, number=at + 1: self.pick(item, taken, key, number),
+                       "main" if at + 1 == now else "plain", padx=px(9), pady=px(3)).grid(row=at // 4, column=at % 4, sticky="w", padx=(0, px(6)), pady=px(2))
+            if now:
+                label(box, fonts, self.atlas.explained(key, str(now)), FG, 12, wrap=740).pack(anchor="w")
+
+    def pick(self, item, taken, key, number):
+        lit = self.guide and (self.guide.title, self.guide.tree) == (item["title"], taken)
+        self.picked.setdefault(item["id"], set()).add(key)
+        item = self.store.put({**item, "nodes": self.atlas.choose(key, number, item["nodes"])}, item["id"], item["own"])
+        if lit:
+            self.guide.choose(item["title"], taken, self.guide.branch, item["nodes"])
+            self.guide_changed()
+        self.render()
 
     def show_bonuses(self, box, item, bonuses):
         """Branches in one line; the bonuses of one of them below, at first of the strategy's own mechanic."""

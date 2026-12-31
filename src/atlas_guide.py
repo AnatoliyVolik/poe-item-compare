@@ -184,7 +184,8 @@ class AtlasMarks:
         elif not node and rested and self.aside and not self.framed and not self.asked:
             self.aside = False
             self.present(self.rings)
-        target = self.framed or (node if self.aside and rested and self.vain < TRIES else None)
+        here = node if self.aside and rested and self.vain < TRIES else None
+        target = here if here and self.wanted.get(here, (None,))[0] else self.framed
         if self.asked or now < self.next_look or not self.wanted.get(target, (None,))[0]:
             return None
         self.asked = True
@@ -262,6 +263,9 @@ class AtlasMarks:
             option, bonus = self.wanted.get(key, (None, ""))
             if bonus:
                 bonus = f"{option} · {bonus}" if option else bonus
+            elif key in guide.atlas.options:
+                bonus = t("вибір не вказано")
+            if bonus:
                 short = bonus if len(bonus) <= BONUS_LENGTH else bonus[:BONUS_LENGTH - 1].rstrip() + "…"
                 self.tag(x + r + px(6), y + r * 0.5, short, FG, BG, "w")
 

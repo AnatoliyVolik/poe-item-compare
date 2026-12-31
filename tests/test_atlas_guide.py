@@ -9,6 +9,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from atlas_guide import AtlasGuide, AtlasMarks  # noqa: E402
 from main_window import MainWindow  # noqa: E402
 from settings import ACTIONS, Settings  # noqa: E402
+from farm import FarmLog  # noqa: E402
+from strategy_panel import StrategyPanel  # noqa: E402
 from strategies import Strategies  # noqa: E402
 
 checks = []
@@ -118,6 +120,31 @@ def main():
         small = next(key for key in marks.places if atlas.nodes[key].kind == "small")
         spot = [round(a + b) for a, b in zip(marks.places[small], AREA)]
         check("a node without options gets no look", [marks.watch(*spot, 50 + step) for step in range(5)] == [None] * 5 and marks.rings.state() == "withdrawn")
+        marks.wanted[small] = (1, "x")
+        marks.watch(x, y, 70)
+        marks.watch(x, y, 70.3)
+        marks.watch(x, y, 70.5)
+        marks.seen(pit, (1, 2, 3, 4), 70.5)
+        marks.watch(*spot, 71)
+        check("on to the next node: that one is looked at", marks.watch(*spot, 71.4) == small)
+        marks.off()
+        evil = next(key for key, node in atlas.nodes.items() if node.name == "Armaments of Evil")
+        cards = Strategies(pathlib.Path(folder) / "open.json", "poe2")
+        way = atlas.valid(atlas.way([], evil))
+        cards.put({"title": "Evil", "tree": way, "nodes": "A note", "author": "Somebody"}, own=False)
+        panel = StrategyPanel(root, marks.fonts, cards, FarmLog(pathlib.Path(folder) / "farm.json"), lambda title: True, guide=lit)
+        lit.choose("Evil", way, "Abyss", "A note")
+        marks.press(AREA, 0, 0, ("Abyss", 0.0004, (800, 700)))
+        said = lambda: [marks.canvas.itemcget(item, "text") for item in marks.canvas.find_all() if marks.canvas.type(item) == "text"]  # noqa: E731
+        check("an option nobody told is said to be open", "вибір не вказано" in said() and atlas.open_choices(way, "A note") == [
+            key for key in way if key in atlas.options] and evil in way)
+        panel.guide_changed = marks.off
+        for number in (2, 1):
+            panel.pick(cards.items[0], way, evil, number)
+        marks.press(AREA, 0, 0, ("Abyss", 0.0004, (800, 700)))
+        kept = Strategies(pathlib.Path(folder) / "open.json", "poe2").items[0]
+        check("the player picks it, the last pick counts", kept["nodes"] == "A note\nArmaments of Evil: Desecration" and "1 · Desecration" in said()
+              and (kept["own"], kept["author"]) == (False, "Somebody"))
         marks.off()
         check("a late answer changes nothing", marks.seen(pit, (1, 2, 3, 4)) is False and marks.watch(x, y, 60) is None)
 

@@ -41,12 +41,42 @@ def seen_options(lines, options):
     return found
 
 
-def framed_option(lines, options, number, heading=""):
+def framed_option(lines, options, number, heading="", name=""):
     """The box of one option when its node is known already; None when the window is not open or does not show it.
 
     `heading` is the node's own text: it stands above the options and may look like one of them.
+    Without known words the number of the line helps, but only in the window that has the `name` of the node.
     """
-    return seen_options(lines, [*options, *heading.split("\n")]).get(number)
+    box = seen_options(lines, [*options, *heading.split("\n")]).get(number)
+    return box or (numbered_line(lines, number, len(options)) if titled(lines, letters(name)) else None)
+
+
+def titled(lines, name):
+    texts = [letters("".join(word[0] for word in line["words"])) for line in lines]
+    return any(0.7 * len(name) <= len(text) <= 1.3 * len(name) and likeness(text, name)[0] >= 0.85 for text in texts if text and name)
+
+
+def numbered_line(lines, number, count):
+    """The box of a line by the number before it, for options whose words are not known: 1, 2, 3 one under another."""
+    starts = {}
+    for line in lines:
+        text, *box = line["words"][0]
+        digit = text.strip(".:")
+        if digit.isdecimal() and len(digit) == 1 and 1 <= int(digit) <= count:
+            starts.setdefault(int(digit), []).append(box)
+    for left, top, width, height in starts.get(number, []):
+        under = [other for other in starts if other != number and any(
+            abs(box[0] - left) < height and (box[1] - top) * (other - number) > 0 for box in starts[other])]
+        if len(under) < min(2, count - 1):
+            continue
+        # Windows may cut one line into several.
+        words = [word[1:] for line in lines for word in line["words"] if abs(word[2] + word[4] / 2 - top - height / 2) < height * 0.7 and word[1] >= left]
+        end = left + width
+        for x, _, w, _ in sorted(words):
+            if x - end < 3 * height:
+                end = max(end, x + w)
+        return left, top, end - left, height
+    return None
 
 
 class ChoiceGuide:

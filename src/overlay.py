@@ -655,7 +655,7 @@ def read_atlas_choice(guide, reader, area, node):
     try:
         number = guide.atlas.wanted(guide.nodes(), guide.text)[node][0]
         return framed_option(reader.read(*area), [text for _, text in guide.atlas.options[node]], number,
-                             guide.atlas.nodes[node].text)
+                             guide.atlas.nodes[node].text, guide.atlas.nodes[node].name)
     except Exception as error:  # A bad look must not stop the overlay.
         print(f"atlas choice not read: {error}", flush=True)
         return None

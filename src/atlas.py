@@ -116,6 +116,17 @@ class Atlas:
         return {known[name]: (self.option(known[name], bonus), bonus)
                 for rows in self.bonuses(taken, text)[0].values() for _, name, bonus in rows}
 
+    def open_choices(self, taken, text):
+        """Taken nodes with options about which the author says nothing."""
+        told = self.wanted(taken, text)
+        return [key for key in taken if key in self.options and key not in told]
+
+    def choose(self, key, number, text):
+        """The text of a strategy with this option in it."""
+        name = self.nodes[key].name
+        lines = [line for line in text.split("\n") if line.partition(":")[0].strip().casefold() != name.casefold()]
+        return "\n".join([*lines, f"{name}: {self.options[key][number - 1][0]}"]).strip()
+
     def explained(self, key, bonus):
         """The bonus with its number and the words of the game: "3 · Extension. Abysses have ..."."""
         number = self.option(key, bonus)
