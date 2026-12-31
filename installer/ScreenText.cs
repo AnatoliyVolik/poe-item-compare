@@ -1,7 +1,8 @@
 // Reads text from a screen area with the OCR built into Windows. Nothing leaves this computer and
 // no picture is saved. One request per line on standard input: "left top width height";
 // one JSON line per answer. "bag left top width height" describes the open inventory instead (Bag.cs);
-// "tree left top width height x y kind x y kind ..." finds that shape in the atlas tree (TreeFinder.cs).
+// "tree left top width height x y kind x y kind ..." finds that shape in the atlas tree (TreeFinder.cs);
+// "still left top width height zoom x y" and the same shape tells whether it is still there.
 // "--file <image>" reads a picture instead (used by the tests).
 using System;
 using System.Collections.Generic;
@@ -55,19 +56,24 @@ static class ScreenText
             using (Bitmap picture = new Bitmap(args[1])) output.WriteLine(TreeFinder.Find(picture, Numbers(args[2].Split(' '), 0)));
             return 0;
         }
+        if (args.Length == 3 && args[0] == "--still")
+        {
+            using (Bitmap picture = new Bitmap(args[1])) output.WriteLine(TreeFinder.Check(picture, Numbers(args[2].Split(' '), 0)));
+            return 0;
+        }
         string line;
         while ((line = Console.ReadLine()) != null)
         {
             try
             {
-                bool bag = line.StartsWith("bag "), tree = line.StartsWith("tree ");
-                string[] parts = (bag || tree ? line.Substring(line.IndexOf(' ') + 1) : line).Split(' ');
+                bool bag = line.StartsWith("bag "), tree = line.StartsWith("tree "), still = line.StartsWith("still ");
+                string[] parts = (bag || tree || still ? line.Substring(line.IndexOf(' ') + 1) : line).Split(' ');
                 Rectangle area = new Rectangle(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]), int.Parse(parts[3]));
                 using (Bitmap picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb))
                 {
                     using (Graphics graphics = Graphics.FromImage(picture))
                         graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
-                    output.WriteLine(tree ? TreeFinder.Find(picture, Numbers(parts, 4)) : bag ? Bag.Read(picture, area.Height, Bag.Left(area.Width, area.Height), Bag.Top(area.Height)) : Read(picture));
+                    output.WriteLine(still ? TreeFinder.Check(picture, Numbers(parts, 4)) : tree ? TreeFinder.Find(picture, Numbers(parts, 4)) : bag ? Bag.Read(picture, area.Height, Bag.Left(area.Width, area.Height), Bag.Top(area.Height)) : Read(picture));
                 }
             }
             catch (Exception error)

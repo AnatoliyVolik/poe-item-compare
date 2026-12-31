@@ -16,6 +16,7 @@ from theme import BG, FG, GOLD, INK, LINE, MUTED, TEXT_FONT, Fonts, label
 KEY = "#010203"  # Transparent.
 RINGS = {"small": 30, "big": 48, "choice": 60}
 BONUS_LENGTH = 46
+CHECK = 0.5  # Seconds between two looks whether the tree is still there.
 KINDS = {"start": 0, "small": 0, "big": 1, "choice": 2}  # Sizes of the nodes in TreeFinder.cs.
 REST, AGAIN, TRIES = 0.2, 0.8, 5  # Seconds on a node before the rings make room, between two looks; looks in vain.
 SURE = 0.75  # The open branch gets about 0.88, other pictures of the game at most 0.65.
@@ -105,6 +106,8 @@ class AtlasMarks:
         self.body = None
         self.under, self.since, self.aside = None, 0, False  # The node under the cursor; the rings make room for its text.
         self.framed, self.asked, self.next_look, self.vain = None, False, 0, 0
+        self.checking, self.next_check = False, 0
+        self.by_hand = False  # Shown by the player because the search failed: it cannot tell either whether the tree is there.
 
     def window(self, root, color):
         win = tk.Toplevel(root)
@@ -127,6 +130,7 @@ class AtlasMarks:
         if self.step == "on":
             self.off()
         elif found:
+            self.by_hand = False
             self.guide.branch, self.guide.zoom, self.first = found
             self.light()
         elif self.step == "off":
@@ -135,6 +139,7 @@ class AtlasMarks:
             self.first = spot
             self.ask("second")
         elif self.guide.measure(self.first, spot, height):
+            self.by_hand = True
             self.light()
         else:
             self.ask("first", t("Не збігається з деревом. Спробуй ще раз."))
@@ -145,7 +150,7 @@ class AtlasMarks:
         self.suspend()
 
     def suspend(self):
-        self.under, self.aside, self.framed, self.asked = None, False, None, False
+        self.under, self.aside, self.framed, self.asked, self.checking = None, False, None, False, False
         self.rings.withdraw()
         self.card.withdraw()
 
@@ -181,7 +186,7 @@ class AtlasMarks:
             self.aside = True
             self.rings.withdraw()
             self.next_look = now + 0.1  # The rings must be gone from the screen.
-        elif not node and rested and self.aside and not self.framed and not self.asked:
+        elif self.by_hand and not node and rested and self.aside and not self.framed and not self.asked:
             self.aside = False
             self.present(self.rings)
         here = node if self.aside and rested and self.vain < TRIES else None
@@ -190,6 +195,29 @@ class AtlasMarks:
             return None
         self.asked = True
         return target
+
+    def check(self, now=None):
+        """The place to look at whether the tree is still there, or None. Not while the player reads a node."""
+        now = time.monotonic() if now is None else now
+        if (self.step != "on" or self.by_hand or self.checking or self.asked or self.framed or self.under or now < self.next_check
+                or not self.aside and self.rings.state() == "withdrawn" or now - self.since < REST):
+            return None
+        self.checking = True
+        return self.guide.branch, self.guide.zoom, self.first
+
+    def checked(self, place, now_at):
+        """The answer: where the tree is now, or None when it is closed. Rings of an earlier tree are not touched."""
+        if not self.checking or place != (self.guide.branch, self.guide.zoom, self.first):
+            return
+        self.checking, self.next_check = False, time.monotonic() + CHECK
+        if not now_at:
+            self.off()
+        elif now_at != place:
+            self.guide.branch, self.guide.zoom, self.first = now_at
+            self.light()
+        elif self.aside and not self.under:
+            self.aside = False
+            self.present(self.rings)
 
     def seen(self, node, box, now=None):
         """The answer to a look: the box of the option, or None. False when it came too late."""
@@ -236,6 +264,7 @@ class AtlasMarks:
     def light(self):
         self.step = "on"
         self.suspend()
+        self.next_check = time.monotonic() + CHECK
         left, top, width, height = self.area
         self.places, self.wanted = self.guide.places(self.first, height), self.guide.atlas.wanted(self.guide.nodes(), self.guide.text)
         self.draw(self.places, height)

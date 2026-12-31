@@ -78,6 +78,15 @@ static class TreeFinder
         return new[] { inner, gap, Math.Max(gap + 1, (int)Math.Round(radius * 1.6)) };
     }
 
+    // Is the shape still at a place found before? numbers: zoom, place of the first node, then the nodes. One quick look.
+    public static string Check(Bitmap picture, double[] numbers)
+    {
+        double[] nodes = new double[numbers.Length - 3];
+        Array.Copy(numbers, 3, nodes, 0, nodes.Length);
+        double score = Exact(new Light(picture, 1440), nodes, numbers[0], numbers[1] / picture.Height, numbers[2] / picture.Height);
+        return string.Format(CultureInfo.InvariantCulture, "{{\"score\":{0:0.000}}}", score);
+    }
+
     // nodes: x, y and kind (0, 1, 2) of every node, from the first of them. Answer: score, screen heights per unit, place of the first node.
     public static string Find(Bitmap picture, double[] nodes)
     {

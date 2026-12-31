@@ -20,7 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 import bag  # noqa: E402
-from atlas_guide import AtlasGuide, AtlasMarks  # noqa: E402
+from atlas_guide import SURE, AtlasGuide, AtlasMarks  # noqa: E402
 from choice_guide import ChoiceGuide, ChoiceMark, framed_option  # noqa: E402
 from game_log import AreaLog, GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
@@ -650,6 +650,21 @@ def find_branch(guide, reader, area, others=False):
         return None
 
 
+def follow_branch(guide, reader, area, place, hide):
+    """The same place while the tree is there, a new one after it was moved, None when it is closed."""
+    branch, zoom, first = place
+    try:
+        if reader.still(*area, zoom, *first, guide.shape(branch)) >= SURE:
+            return place
+        hide()  # The rings must not be taken for the tree.
+        time.sleep(0.08)
+        answer = reader.tree(*area, guide.shape(branch))
+        return (branch, answer["zoom"], (answer["x"], answer["y"])) if answer["score"] >= SURE else None
+    except Exception as error:  # A bad look must not stop the overlay.
+        print(f"atlas not followed: {error}", flush=True)
+        return None
+
+
 def read_atlas_choice(guide, reader, area, node):
     """The box of the option the strategy takes in a node of the atlas, or None while it is not on the screen."""
     try:
@@ -691,6 +706,12 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         registered = False
                     _, hotkeys, engine.profile = command
                     busy = []
+                elif command[0] == "atlas_check":
+                    area, place = command[1:]
+                    if registered and area == foreground_area():
+                        events.put(("atlas_place", (place, follow_branch(guide, reader, area, place, lambda: events.put(("atlas_lost", None))))))
+                    else:  # Another window is in front: the answer waits for the game.
+                        events.put(("atlas_place", (place, place)))
                 elif command[0] == "atlas_choice":
                     area, node = command[1:]
                     if registered and area == foreground_area():
@@ -1060,6 +1081,10 @@ def main():
                         text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі». Варіанти «Select One» вибирай у вкладці «Білди».")
                                 if guide.atlas else t("Дерево атласу є тільки для PoE 2."))
                         overlay.show(message_card(t("Нічого підсвічувати"), text), x, y)
+                elif kind == "atlas_lost":
+                    marks.rings.withdraw()
+                elif kind == "atlas_place":
+                    marks.checked(*value)
                 elif kind == "atlas_choice":
                     area, node, box = value
                     if marks.seen(node, box) and box:
@@ -1139,6 +1164,8 @@ def main():
         node = marks.watch(*cursor_position())
         if node:
             commands.put(("atlas_choice", marks.area, node))
+        elif place := marks.check():
+            commands.put(("atlas_check", marks.area, place))
         overlay.tick_visibility()
         overlay.root.after(30, tick)
 

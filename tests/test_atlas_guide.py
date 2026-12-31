@@ -11,6 +11,7 @@ from main_window import MainWindow  # noqa: E402
 from settings import ACTIONS, Settings  # noqa: E402
 from farm import FarmLog  # noqa: E402
 from strategy_panel import StrategyPanel  # noqa: E402
+from overlay import follow_branch  # noqa: E402
 from strategies import Strategies  # noqa: E402
 
 checks = []
@@ -84,6 +85,8 @@ def main():
         check("something else on the screen", guide.find(look({}, asked)) is None and guide.find(look({}, asked), True) is None)
         asked.clear()
         check("then the other ones the strategy has", guide.find(look({"Main": 0.9, "Abyss": 0.99}, asked), True)[0] == "Main" and len(asked) == 1)
+        marks.by_hand = True
+        check("shown by hand: not taken away", marks.check(1e9) is None)
         marks.resume((0, 0, 800, 600))
         check("another size of the game window: start again", marks.step == "off")
         again = AtlasGuide(path, "poe2")
@@ -110,7 +113,22 @@ def main():
         check("framed: looked at again, also with the cursor on the option", marks.watch(0, 60, 15.1) is None and marks.watch(0, 60, 16) == pit)
         marks.seen(pit, None, 16)
         marks.watch(0, 60, 16.1)
-        check("the window is closed: the rings are back", marks.watch(0, 60, 16.5) is None and marks.rings.state() == "normal")
+        check("nothing under the cursor: first a look whether the tree is there", marks.watch(0, 60, 16.5) is None and marks.rings.state() == "withdrawn")
+        place = marks.check(1e9)
+        check("one look at a time", place == ("Abyss", 0.0004, (800, 700)) and marks.check(1e9) is None)
+        marks.checked(place, place)
+        check("it is: the rings are back", marks.step == "on" and marks.rings.state() == "normal")
+        check("not again at once", marks.check() is None)
+        place = marks.check(1e9)
+        marks.checked(place, ("Abyss", 0.0004, (820, 700)))
+        check("the tree was moved: the rings follow", marks.step == "on" and marks.first == (820, 700) and marks.rings.state() == "normal")
+        marks.checked(place, None)
+        check("an answer about the older place is dropped", marks.step == "on")
+        marks.check(1e9)
+        marks.checked(("Abyss", 0.0004, (820, 700)), ("Abyss", 0.0004, (800, 700)))
+        marks.under = pit
+        check("no look while a node is read", marks.check(1e9) is None)
+        marks.under = None
         looks = 0
         for step in range(200):
             if marks.watch(x, y, 20 + step / 10):
@@ -145,7 +163,23 @@ def main():
         kept = Strategies(pathlib.Path(folder) / "open.json", "poe2").items[0]
         check("the player picks it, the last pick counts", kept["nodes"] == "A note\nArmaments of Evil: Desecration" and "1 · Desecration" in said()
               and (kept["own"], kept["author"]) == (False, "Somebody"))
-        marks.off()
+        marks.checked(marks.check(1e9), None)
+        check("the tree is closed: the rings go away", marks.step == "off" and marks.rings.state() == "withdrawn" and marks.check(1e9) is None)
+
+        class Reader:
+            def __init__(self, still, tree):
+                self.score, self.found = still, {"score": tree, "zoom": 0.0004, "x": 5.0, "y": 6.0}
+
+            def still(self, *_):
+                return self.score
+
+            def tree(self, *_):
+                return self.found
+
+        here, hidden = ("Abyss", 0.0003, (1.0, 2.0)), []
+        follow = lambda still, tree: follow_branch(lit, Reader(still, tree), AREA, here, lambda: hidden.append(1))  # noqa: E731
+        check("still there: the rings stay on", follow(0.9, 0) == here and not hidden)
+        check("moved or closed: looked for without the rings", follow(0.59, 0.9) == ("Abyss", 0.0004, (5.0, 6.0)) and follow(0.59, 0.59) is None and len(hidden) == 2)
         check("a late answer changes nothing", marks.seen(pit, (1, 2, 3, 4)) is False and marks.watch(x, y, 60) is None)
 
         store = Strategies(pathlib.Path(folder) / "s.json", "poe2")

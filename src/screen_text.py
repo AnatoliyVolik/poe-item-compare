@@ -40,6 +40,10 @@ class ScreenReader:
         """Where a shape of discs is in a screen area: {"score", "zoom", "x", "y"}; shape is "x y kind ..."."""
         return self._ask(f"tree {left} {top} {width} {height} {shape}", timeout)
 
+    def still(self, left, top, width, height, zoom, x, y, shape, timeout=8):
+        """How well a shape found by tree() still fits its place."""
+        return self._ask(f"still {left} {top} {width} {height} {zoom} {x} {y} {shape}", timeout)["score"]
+
     def _ask(self, request, timeout):
         if not self.exe:
             raise OSError("ScreenText.exe не знайдено")

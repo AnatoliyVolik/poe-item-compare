@@ -68,12 +68,16 @@ def main():
                         for node in nodes], index)
             answers = {other: find(path, guide.shape(other)) for other in atlas.starts}
             own = answers.pop(branch)
+            own["still"], own["moved"] = (json.loads(subprocess.run(
+                [str(READER), "--still", str(path), f"{own['zoom']} {own['x'] + shift} {own['y']} {guide.shape(branch)}"],
+                capture_output=True, text=True, timeout=60).stdout)["score"] for shift in (0, 40))
             exact = abs(own["zoom"] / zoom - 1) < 0.006 and abs(own["x"] - x) < 2.5 and abs(own["y"] - y) < 2.5
             return branch, own, exact, max(answer["score"] for answer in answers.values())
 
         with ThreadPoolExecutor(4) as pool:
             for branch, own, exact, other in pool.map(one, enumerate(atlas.starts)):
                 check(f"{branch}: found in its place ({own['score']}), the others are not ({other})", own["score"] > SURE > other and exact)
+                check(f"{branch}: still there {own['still']}, moved {own['moved']}", own["still"] > SURE > own["moved"])
 
         # The real helper over the pipe, at a place outside every screen: nothing of the player's is looked at.
         abyss = next(key for key, node in atlas.nodes.items() if node.branch == "Abyss" and node.kind == "choice")
@@ -82,6 +86,10 @@ def main():
         try:
             answer = reader.tree(-30000, -30000, 640, 360, guide.shape("Abyss"))
             check("the answer over the pipe has its parts", {"score", "zoom", "x", "y"} <= set(answer) and answer["score"] < SURE)
+        except OSError as error:
+            check(f"the reason comes over the pipe: {error}", True)
+        try:
+            check("the second look over the pipe", 0 <= reader.still(-30000, -30000, 640, 360, 0.0004, 300.0, 300.0, guide.shape("Abyss")) < SURE)
         except OSError as error:
             check(f"the reason comes over the pipe: {error}", True)
         check("nothing there: nothing found", find_branch(guide, reader, (-30000, -30000, 640, 360)) is None)

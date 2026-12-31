@@ -174,7 +174,7 @@ class StrategyPanel(tk.Frame):
                 Button(line, fonts, t(BRANCHES[branch]), lambda branch=branch: choose(branch),
                        "main" if branch == lit else "plain", padx=px(9)).pack(side="left", padx=(0, px(6)))
         if lit:
-            label(box, fonts, t("Відкрий цю гілку в дереві атласу й натисни {key}: програма сама обведе вузли. Якщо посунеш чи наблизиш дерево, натисни {key} двічі.",
+            label(box, fonts, t("Відкрий цю гілку в дереві атласу й натисни {key}: програма сама обведе вузли. Кільця рухаються за деревом і зникають, коли закриєш його.",
                                 key=self.key), MUTED, 12, wrap=740).pack(anchor="w", pady=(px(4), 0))
 
     def show_open(self, box, item, taken):
