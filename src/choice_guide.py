@@ -26,7 +26,7 @@ def likeness(line, option):
 
 def seen_options(lines, options):
     """{number: box} of the options of one node among the OCR lines."""
-    texts, found = [letters(option) for option in options], {}
+    texts, found = [letters(option) for option in options] + [""], {}  # The empty one: a node may have a single known text.
     for line in lines:
         text = letters("".join(word[0] for word in line["words"]))
         if len(text) < 8:
@@ -39,6 +39,14 @@ def seen_options(lines, options):
         left, top = min(box[0] for box in boxes), min(box[1] for box in boxes)
         found[best[2]] = (left, top, max(box[0] + box[2] for box in boxes) - left, max(box[1] + box[3] for box in boxes) - top)
     return found
+
+
+def framed_option(lines, options, number, heading=""):
+    """The box of one option when its node is known already; None when the window is not open or does not show it.
+
+    `heading` is the node's own text: it stands above the options and may look like one of them.
+    """
+    return seen_options(lines, [*options, *heading.split("\n")]).get(number)
 
 
 class ChoiceGuide:

@@ -21,7 +21,7 @@ from compare import LABELS, PROFILES, Comparator, percent  # noqa: E402
 from extended import stat_groups  # noqa: E402
 import bag  # noqa: E402
 from atlas_guide import AtlasGuide, AtlasMarks  # noqa: E402
-from choice_guide import ChoiceGuide, ChoiceMark  # noqa: E402
+from choice_guide import ChoiceGuide, ChoiceMark, framed_option  # noqa: E402
 from game_log import AreaLog, GameLog, log_path_for  # noqa: E402
 from crafting import craft_advice, craft_card, original_lines  # noqa: E402
 from farm import FarmLog  # noqa: E402
@@ -650,6 +650,17 @@ def find_branch(guide, reader, area, others=False):
         return None
 
 
+def read_atlas_choice(guide, reader, area, node):
+    """The box of the option the strategy takes in a node of the atlas, or None while it is not on the screen."""
+    try:
+        number = guide.atlas.wanted(guide.nodes(), guide.text)[node][0]
+        return framed_option(reader.read(*area), [text for _, text in guide.atlas.options[node]], number,
+                             guide.atlas.nodes[node].text)
+    except Exception as error:  # A bad look must not stop the overlay.
+        print(f"atlas choice not read: {error}", flush=True)
+        return None
+
+
 def unregister_keys(hotkeys):
     for index in range(1, len(hotkeys) + 1):
         user32.UnregisterHotKey(None, index)
@@ -680,6 +691,12 @@ def worker(events, commands, stop, hotkeys, profile, use_log, game="poe1", follo
                         registered = False
                     _, hotkeys, engine.profile = command
                     busy = []
+                elif command[0] == "atlas_choice":
+                    area, node = command[1:]
+                    if registered and area == foreground_area():
+                        events.put(("atlas_choice", (area, node, read_atlas_choice(guide, reader, area, node))))
+                    else:
+                        events.put(("atlas_choice", (area, node, None)))
                 else:
                     run_gear_command(engine, command, events)
             foreground, game_exe = foreground_game()
@@ -1038,10 +1055,17 @@ def main():
                     area, x, y, place = value
                     note.refresh(notes)
                     marks.key = settings.keys["atlas"]
+                    choice.hide()
                     if not marks.press(area, x, y, place):
                         text = (t("Вибери гілку у вкладці «Стратегії»: відкрий картку й натисни її біля «Підсвітити в грі». Варіанти «Select One» вибирай у вкладці «Білди».")
                                 if guide.atlas else t("Дерево атласу є тільки для PoE 2."))
                         overlay.show(message_card(t("Нічого підсвічувати"), text), x, y)
+                elif kind == "atlas_choice":
+                    area, node, box = value
+                    if marks.seen(node, box) and box:
+                        choice.show(area, [box])
+                    elif marks.step == "on":
+                        choice.hide()
                 elif kind == "farm":
                     entry, x, y = value
                     text = window.farm.add(entry)
@@ -1112,6 +1136,9 @@ def main():
         if parent and kernel32.WaitForSingleObject(parent, 0) == WAIT_OBJECT_0:
             overlay.root.destroy()
             return
+        node = marks.watch(*cursor_position())
+        if node:
+            commands.put(("atlas_choice", marks.area, node))
         overlay.tick_visibility()
         overlay.root.after(30, tick)
 

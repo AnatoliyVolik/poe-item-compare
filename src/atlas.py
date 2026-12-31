@@ -17,6 +17,7 @@ class Atlas:
         self.version = data["version"]
         self.nodes = {int(key): Node(*value) for key, value in data["nodes"].items()}
         self.edges = [tuple(edge) for edge in data["edges"]]
+        self.options = {int(key): [tuple(option) for option in options] for key, options in data.get("options", {}).items()}
         self.near = {key: [] for key in self.nodes}
         for a, b in self.edges:
             self.near[a].append(b)
@@ -102,6 +103,26 @@ class Atlas:
             else:
                 found.setdefault(self.nodes[key].branch, []).append((numbers[key], self.nodes[key].name, bonus.strip()))
         return ({branch: sorted(found[branch]) for branch in BRANCHES if branch in found}, "\n".join(rest).strip())
+
+    def option(self, key, bonus):
+        """The number of a bonus in the game's own window, or None when the name is not known."""
+        name = bonus.casefold().strip(" .")
+        return next((number for number, (option, _) in enumerate(self.options.get(key, []), start=1)
+                     if name in (option.casefold().strip(" ."), str(number))), None)
+
+    def wanted(self, taken, text):
+        """{node: (number of its option or None, bonus as the author wrote it)}."""
+        known = {self.nodes[key].name: key for key in taken if self.nodes[key].kind == "choice"}
+        return {known[name]: (self.option(known[name], bonus), bonus)
+                for rows in self.bonuses(taken, text)[0].values() for _, name, bonus in rows}
+
+    def explained(self, key, bonus):
+        """The bonus with its number and the words of the game: "3 · Extension. Abysses have ..."."""
+        number = self.option(key, bonus)
+        if not number:
+            return bonus
+        name, text = self.options[key][number - 1]
+        return f"{number} · {name.rstrip('.')}" + (f". {text}".replace("\n", ". ") if text else "")
 
     def mechanic(self, taken):
         """The league mechanic with the most points, or ""."""

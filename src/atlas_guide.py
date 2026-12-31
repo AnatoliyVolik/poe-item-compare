@@ -4,6 +4,7 @@ The game's own Build Planner knows nothing about the atlas. One key press takes 
 branch by its shape. When that fails, the player points at two nodes, and the places of all others follow from them.
 """
 import math
+import time
 import tkinter as tk
 
 from atlas import BRANCHES, load
@@ -16,6 +17,7 @@ KEY = "#010203"  # Transparent.
 RINGS = {"small": 30, "big": 48, "choice": 60}
 BONUS_LENGTH = 46
 KINDS = {"start": 0, "small": 0, "big": 1, "choice": 2}  # Sizes of the nodes in TreeFinder.cs.
+REST, AGAIN, TRIES = 0.2, 0.8, 5  # Seconds on a node before the rings make room, between two looks; looks in vain.
 SURE = 0.75  # The open branch gets about 0.88, other pictures of the game at most 0.65.
 
 
@@ -101,6 +103,8 @@ class AtlasMarks:
         self.card = self.window(root, LINE)
         self.card.attributes("-alpha", 0.95)
         self.body = None
+        self.under, self.since, self.aside = None, 0, False  # The node under the cursor; the rings make room for its text.
+        self.framed, self.asked, self.next_look, self.vain = None, False, 0, 0
 
     def window(self, root, color):
         win = tk.Toplevel(root)
@@ -141,6 +145,7 @@ class AtlasMarks:
         self.suspend()
 
     def suspend(self):
+        self.under, self.aside, self.framed, self.asked = None, False, None, False
         self.rings.withdraw()
         self.card.withdraw()
 
@@ -152,6 +157,47 @@ class AtlasMarks:
             self.off()
         else:
             self.present(self.rings if self.step == "on" else self.card)
+
+    def node_at(self, x, y):
+        """The node of the strategy under the cursor."""
+        spot, size = (x - self.area[0], y - self.area[1]), self.guide.zoom * self.area[3]
+        nodes = self.guide.atlas.nodes
+        return next((key for key, place in self.places.items() if math.dist(spot, place) < RINGS[nodes[key].kind] * size * 1.2), None)
+
+    def watch(self, x, y, now=None):
+        """Follows the cursor over the lit tree: the rings make room for the text of a node.
+
+        Returns the node whose options are worth a look at the screen now, else None. Only a node with an option of the
+        strategy gets one: while the cursor rests on it, and while its option is framed.
+        """
+        if self.step != "on" or not self.aside and self.rings.state() == "withdrawn":
+            return None
+        now = time.monotonic() if now is None else now
+        node = self.node_at(x, y)
+        if node != self.under:
+            self.under, self.since, self.vain = node, now, 0
+        rested = now - self.since >= REST
+        if node and rested and not self.aside:
+            self.aside = True
+            self.rings.withdraw()
+            self.next_look = now + 0.1  # The rings must be gone from the screen.
+        elif not node and rested and self.aside and not self.framed and not self.asked:
+            self.aside = False
+            self.present(self.rings)
+        target = self.framed or (node if self.aside and rested and self.vain < TRIES else None)
+        if self.asked or now < self.next_look or not self.wanted.get(target, (None,))[0]:
+            return None
+        self.asked = True
+        return target
+
+    def seen(self, node, box, now=None):
+        """The answer to a look: the box of the option, or None. False when it came too late."""
+        if not self.asked or self.step != "on":
+            return False
+        self.asked, self.framed = False, node if box else None
+        self.vain = 0 if box else self.vain + 1
+        self.next_look = (time.monotonic() if now is None else now) + AGAIN
+        return True
 
     def present(self, win):
         win.deiconify()
@@ -190,7 +236,8 @@ class AtlasMarks:
         self.step = "on"
         self.suspend()
         left, top, width, height = self.area
-        self.draw(self.guide.places(self.first, height), height)
+        self.places, self.wanted = self.guide.places(self.first, height), self.guide.atlas.wanted(self.guide.nodes(), self.guide.text)
+        self.draw(self.places, height)
         self.rings.geometry(f"{width}x{height}+{left}+{top}")
         self.present(self.rings)
 
@@ -198,7 +245,6 @@ class AtlasMarks:
         canvas, guide, px = self.canvas, self.guide, self.px
         canvas.delete("all")
         numbers, line = guide.atlas.numbers(guide.tree), max(2, px(3))
-        bonuses = {name: bonus for rows in guide.atlas.bonuses(guide.tree, guide.text)[0].values() for _, name, bonus in rows}
         start = {guide.atlas.starts[guide.branch]: self.first}
         spots = {**places, **start}
         for a, b in guide.atlas.edges:
@@ -213,8 +259,9 @@ class AtlasMarks:
             node = guide.atlas.nodes[key]
             r = max(RINGS[node.kind] * guide.zoom * height, px(9))
             self.tag(x + r * 0.7, y - r * 0.7, str(numbers[key]), INK, GOLD, "center")
-            bonus = bonuses.get(node.name) if node.kind == "choice" else None
+            option, bonus = self.wanted.get(key, (None, ""))
             if bonus:
+                bonus = f"{option} · {bonus}" if option else bonus
                 short = bonus if len(bonus) <= BONUS_LENGTH else bonus[:BONUS_LENGTH - 1].rstrip() + "…"
                 self.tag(x + r + px(6), y + r * 0.5, short, FG, BG, "w")
 

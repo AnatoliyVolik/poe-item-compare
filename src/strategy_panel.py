@@ -196,6 +196,7 @@ class StrategyPanel(tk.Frame):
         grid = tk.Frame(box, bg=box["bg"])
         grid.pack(fill="x")
         rows = bonuses[shown]
+        keys = {node.name: key for key, node in self.atlas.nodes.items() if node.kind == "choice"}
         half = max(3, (len(rows) + 1) // 2)
         for column in (0, 1):
             grid.columnconfigure(column, weight=1, uniform="half")
@@ -203,7 +204,7 @@ class StrategyPanel(tk.Frame):
             cell = tk.Frame(grid, bg=box["bg"])
             cell.grid(row=at % half, column=at // half, sticky="nw")
             label(cell, fonts, f"{number}.", GOLD, 12).pack(side="left", anchor="n")
-            label(cell, fonts, f"{name}: {bonus}", FG, 12, wrap=340).pack(side="left", padx=px(6))
+            label(cell, fonts, f"{name}: {self.atlas.explained(keys[name], bonus)}", FG, 12, wrap=340).pack(side="left", padx=px(6))
 
     def toggle(self, item_id):
         self.opened ^= {item_id}

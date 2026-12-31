@@ -91,6 +91,36 @@ def main():
         check("damaged file is harmless", broken.nodes() == [] and broken.zoom is None and broken.title == "")
         check("no atlas for PoE 1", not AtlasMarks(root, AtlasGuide(path, "poe1"), lambda win: None).press(AREA, 0, 0))
 
+        # The cursor on a node with an option: the rings make room, one look at a time, the option is framed.
+        pit = next(key for key, node in atlas.nodes.items() if node.name == "Lord of the Pit")
+        lit = AtlasGuide(pathlib.Path(folder) / "pit.json", "poe2")
+        lit.choose("Pit", atlas.way([], pit), "Abyss", "Lord of the Pit: Extension")
+        marks = AtlasMarks(root, lit, lambda win: None)
+        marks.press(AREA, 0, 0, ("Abyss", 0.0004, (800, 700)))
+        x, y = (round(a + b) for a, b in zip(marks.places[pit], AREA))
+        check("the number of the option is on the tree", any(
+            marks.canvas.type(item) == "text" and marks.canvas.itemcget(item, "text") == "3 · Extension" for item in marks.canvas.find_all()))
+        check("cursor on empty ground: nothing", marks.watch(0, 60, 10) is None and marks.rings.state() == "normal")
+        check("a node only passed by: nothing", marks.watch(x, y, 11) is None and marks.watch(x, y, 11.1) is None and marks.rings.state() == "normal")
+        check("the rings make room first", marks.watch(x, y, 11.3) is None and marks.rings.state() == "withdrawn")
+        check("then one look, not two at once", marks.watch(x, y, 11.5) == pit and marks.watch(x, y, 15) is None)
+        marks.seen(pit, (1, 2, 3, 4), 15)
+        check("framed: looked at again, also with the cursor on the option", marks.watch(0, 60, 15.1) is None and marks.watch(0, 60, 16) == pit)
+        marks.seen(pit, None, 16)
+        marks.watch(0, 60, 16.1)
+        check("the window is closed: the rings are back", marks.watch(0, 60, 16.5) is None and marks.rings.state() == "normal")
+        looks = 0
+        for step in range(200):
+            if marks.watch(x, y, 20 + step / 10):
+                looks += 1
+                marks.seen(pit, None, 20 + step / 10)
+        check("not looked for forever", looks == 5)
+        small = next(key for key in marks.places if atlas.nodes[key].kind == "small")
+        spot = [round(a + b) for a, b in zip(marks.places[small], AREA)]
+        check("a node without options gets no look", [marks.watch(*spot, 50 + step) for step in range(5)] == [None] * 5 and marks.rings.state() == "withdrawn")
+        marks.off()
+        check("a late answer changes nothing", marks.seen(pit, (1, 2, 3, 4)) is False and marks.watch(x, y, 60) is None)
+
         store = Strategies(pathlib.Path(folder) / "s.json", "poe2")
         item = store.put({"title": "Farm", "tree": tree})
         old = Settings(pathlib.Path(folder) / "ui.json")

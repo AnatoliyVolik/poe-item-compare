@@ -9,7 +9,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from build_files import BuildFiles, current_tree  # noqa: E402
 from screen_text import ScreenReader  # noqa: E402
-from choice_guide import ChoiceGuide, ChoiceMark, seen_options  # noqa: E402
+from atlas import load  # noqa: E402
+from choice_guide import ChoiceGuide, ChoiceMark, framed_option, seen_options  # noqa: E402
 from overlay import read_choice  # noqa: E402
 
 LUCID = "AscendancyMonk3Notable6_Choice"
@@ -59,6 +60,37 @@ def main():
         [long[0][:70], long[0][70:], long[1][:70], long[1][70:]])]
     boxes = seen_options(answer(rows), long)
     check("an option in two lines gets one frame", boxes.get(1, (0, 0, 0, 0))[3] >= 18 and set(boxes) == {1, 2})
+
+    atlas = load("poe2")
+    pit = next(key for key, node in atlas.nodes.items() if node.name == "Lord of the Pit")
+    check("the option of a strategy by its name", atlas.option(pit, "Extension") == 3 and atlas.option(pit, "agitation.") == 2 and atlas.option(pit, "x") is None)
+    check("its words are in the strategy", atlas.explained(pit, "Extension") == "3 · Extension. Abysses have a 20% chance to contain an additional Abyss")
+    # Read from the player's screen, with the rings of an older version over the text.
+    read = [("Lord of the Pi", 497, 259, 160, 21), ("Manipulate Abyss Pits throughout Areas", 195, 327, 350, 20),
+            ("1 Abyss Pits are scattered throughout Ar as with Abysses", 208, 396, 510, 19),
+            ("2 Abyssal Monsters have 10% increased E fectiveness for each close", 207, 436, 620, 19),
+            ("3 Abysses have a 20% chance to contai", 207, 476, 370, 19), ("additional Abyss", 606, 476, 145, 16)]
+    box = framed_option(answer(read), [text for _, text in atlas.options[pit]], 3)
+    check("the option of the atlas node is framed", box and round(box[1]) == 476 and round(box[0]) == 207)
+    lost, wrong = [], []
+    for key, options in atlas.options.items():
+        node, texts = atlas.nodes[key], [text for _, text in options]
+        parts, owner = [*node.text.split("\n"), node.name], {}
+        for number, text in enumerate(texts, 1):
+            for part in filter(None, text.split("\n")):
+                owner[20 * len(parts)] = number
+                parts.append(part)
+        for number, text in enumerate(texts, 1):
+            box = framed_option(answer([(part, 10, 20 * at, 500, 18) for at, part in enumerate(parts) if part]), texts, number, node.text)
+            if box:
+                rows = [top for top in range(round(box[1]), round(box[1] + box[3]), 20)]
+                wrong += [(node.name, number)] if any(owner.get(row) != number for row in rows) else []
+            elif text:
+                lost.append((node.name, number))
+    print("   not found:", lost)
+    print("   wrong:", wrong)
+    check("options of the atlas: never another line", not wrong)
+    check("options of the atlas: nearly all are found", len(lost) < 12)
 
     with tempfile.TemporaryDirectory() as folder:
         files = BuildFiles(pathlib.Path(folder) / "planner", tree, lambda path: path.unlink())
